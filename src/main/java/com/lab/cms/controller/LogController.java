@@ -1,31 +1,45 @@
 package com.lab.cms.controller;
 
+import com.lab.cms.annotation.OperLog;
 import com.lab.cms.annotation.RequirePermission;
 import com.lab.cms.base.BaseController;
+import com.lab.cms.common.enums.OperType;
 import com.lab.cms.common.result.PageResult;
 import com.lab.cms.common.result.Result;
+import com.lab.cms.dto.LogArchiveDTO;
 import com.lab.cms.dto.LoginLogQueryDTO;
 import com.lab.cms.dto.OperLogQueryDTO;
+import com.lab.cms.service.LogArchiveService;
 import com.lab.cms.service.LogService;
+import com.lab.cms.vo.LogArchiveVO;
 import com.lab.cms.vo.LogStatsVO;
 import com.lab.cms.vo.LoginLogVO;
 import com.lab.cms.vo.OperLogVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 日志查询与统计接口。<b>共 3 个端点，全部是读接口</b>。
+ * 日志查询、统计与归档接口。<b>共 4 个端点：3 读 + 1 写</b>。
  *
- * <h3>⚠️ 全类没有任何 {@code @OperLog}，而且这是必须的</h3>
- * <p>三个端点都是 {@code GET}。项目有一条被 {@code ApiPermissionCoverageTest}
+ * <h3>⚠️ 三个读接口没有任何 {@code @OperLog}，而且这是必须的</h3>
+ * <p>三个查询端点都是 {@code GET}。项目有一条被 {@code ApiPermissionCoverageTest}
  * 钉住的规则：<b>写接口必须有 {@code @OperLog}，读接口必须没有</b>。
  * 在日志查询接口上记操作日志会形成一个自我放大的循环 ——
  * 每查一次日志就写一条日志，而这些新日志又会被下一次查询读到。
  * 用户只要刷新几次日志页，{@code sys_oper_log} 就会以"每次查询 +1 条"的速度增长，
  * 且增长的内容全是"有人查了日志"，真需要追责的写操作被彻底淹没。
+ *
+ * <h3>⚠️ 但归档接口<b>必须</b>记 {@code @OperLog}</h3>
+ * <p>归档会 DELETE 主表。这是本项目里唯一一个"主动删日志"的接口，
+ * 如果不留痕，就出现了"删日志这个动作本身没有日志"的荒诞局面 ——
+ * 而这恰好是攻击者最想要的操作（清掉痕迹）。
+ * <p>它不会触发自我放大循环：归档删的是 6 个月前的行，
+ * 而"谁在什么时候归档了"这条日志的时间是<b>现在</b>，不在被删范围内。
  *
  * <h3>⚠️ 权限码 {@code log:view} 在库表里只授予了管理员</h3>
  * <p>{@code sql/init.sql} 的角色-权限绑定：
@@ -33,13 +47,16 @@ import org.springframework.web.bind.annotation.RestController;
  *   ROLE_AUTHOR(1) : article:view/create/update/submit/withdraw/delete + category:view
  *   ROLE_EDITOR(2) : 上面 + article:audit + category:manage
  *   ROLE_CHIEF (3) : 上面 + article:manage + article:publish + report:view
- *   ROLE_ADMIN (4) : 全部 20 个（含 log:view）
+ *   ROLE_ADMIN (4) : 全部（含 log:view / log:archive）
  * </pre>
  * <p>所以用 {@code author / editor / chief} 调本类任一端点应得到
  * <b>403</b>（{@code PermissionAspect} 拦下），只有 {@code admin} 能查。
  * 这是刻意的：日志含 IP、请求参数、失败原因，是攻击者最想要的信息，
  * 不该对内容运营角色开放（对比：{@code report:view} 给了主编，因为报表只是聚合数字）。
- * <p>这条"谁能查日志"的边界会被真机联调实测覆盖，见实测记录。
+ *
+ * <h3>⚠️ 归档单独一个权限码，不复用 {@code log:view}</h3>
+ * <p>查看和删除是两种完全不同的权力。共用权限码意味着"给某人开了日志查看，
+ * 他就顺手能把日志归档掉"。{@code log:archive} 只绑给 {@code ROLE_ADMIN}。
  */
 @RestController
 @RequestMapping("/api/v1/logs")
@@ -47,6 +64,9 @@ public class LogController extends BaseController {
 
     @Autowired
     private LogService logService;
+
+    @Autowired
+    private LogArchiveService logArchiveService;
 
     /**
      * 操作日志分页检索。{@code GET /api/v1/logs/oper}，权限 {@code log:view}。
@@ -113,5 +133,41 @@ public class LogController extends BaseController {
     @RequirePermission("log:view")
     public Result<LogStatsVO> stats(@RequestParam(name = "recentDays", required = false) Integer recentDays) {
         return Result.success(logService.stats(recentDays));
+    }
+
+    /**
+     * 手动触发日志归档。{@code POST /api/v1/logs/archive}，权限 {@code log:archive}。
+     *
+     * <p>请求体可选：{@code {"keepMonths": 6, "maxRows": 10000}}，
+     * 两个字段都不传就走默认（保留 6 个月、上限 1 万条）。
+     *
+     * <h3>为什么归档要有手动入口</h3>
+     * <p>定时任务每月 1 日凌晨 2 点跑。这意味着：
+     * <ul>
+     *   <li>它<b>没法验收</b>—— 演示时等不到下个月 1 号；</li>
+     *   <li>它<b>没法补跑</b>—— 某个月服务器没开机，那个月的日志就压着，
+     *       而运维不可能"等到下个月"；</li>
+     *   <li>它<b>没法演练</b>—— 谁也不敢确定这条 SQL 在真实数据量下跑多久，
+     *       直到它第一次真跑。</li>
+     * </ul>
+     * <p>所以定时任务和手动入口共用同一个 {@code LogArchiveService}，
+     * 区别只在 {@code maxRows}（定时任务给 50 万，手动给 1 万）。
+     *
+     * <h3>⚠️ 三道闸都在 service 里，这个端点不做任何判断</h3>
+     * <p>{@code keepMonths} 越界 → 400；待归档量超 {@code maxRows} → 409 且一行不动。
+     * 换句话说：<b>这个接口返回 200 才代表真的删了数据</b>，
+     * 返回 4xx 时数据库一个字都没变。
+     *
+     * <h3>⚠️ 出参里 {@code moved} 与 {@code deleted} 一般不相等</h3>
+     * <p>差值 = "数完待归档量之后、真正搬之前，被规则引擎判成告警的那几行"。
+     * 它们进了历史表但因状态不再是 0/1/4 而没被删，主表也留一份。
+     * 是重复不是丢失。
+     */
+    @PostMapping("/archive")
+    @RequirePermission("log:archive")
+    @OperLog(module = "日志管理", type = OperType.ARCHIVE, desc = "手动触发日志归档")
+    public Result<LogArchiveVO> archive(@RequestBody(required = false) LogArchiveDTO dto) {
+        LogArchiveDTO params = (dto == null) ? new LogArchiveDTO() : dto;
+        return Result.success(logArchiveService.archive(params.getKeepMonths(), params.getMaxRows()));
     }
 }

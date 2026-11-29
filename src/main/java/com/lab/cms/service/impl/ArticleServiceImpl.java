@@ -29,6 +29,7 @@ import com.lab.cms.mapper.CmsArticleMapper;
 import com.lab.cms.mapper.CmsArticleVersionMapper;
 import com.lab.cms.mapper.CmsCategoryMapper;
 import com.lab.cms.mapper.SysUserMapper;
+import com.lab.cms.service.ArticleIndexSyncService;
 import com.lab.cms.service.ArticleService;
 import com.lab.cms.vo.ArticleAuditLogVO;
 import com.lab.cms.vo.BatchSubmitResultVO;
@@ -295,6 +296,24 @@ public class ArticleServiceImpl extends BaseServiceImpl<CmsArticleMapper, CmsArt
      */
     @Autowired
     private CmsCategoryMapper categoryMapper;
+
+    /**
+     * 检索索引同步（阶段 3-D 由 D 的域并入）。
+     *
+     * <h3>为什么是"单向依赖 + 吞异常"的接法</h3>
+     * <p>{@code ArticleServiceImpl → ArticleIndexSyncService → CmsArticleMapper}，
+     * 不回头依赖本类，所以没有循环依赖，不需要 {@code @Lazy}。
+     * <p>调用点一律用 {@code syncIndexQuietly / markInvalidQuietly}：
+     * <b>索引写失败绝不能挡住发布/下架</b>，理由见那两个方法的注释。
+     *
+     * <h3>为什么不用 Spring 事件解耦</h3>
+     * <p>事件需要发布方 {@code publishEvent(new ArticlePublishedEvent(...))}，
+     * 一样要在本类里加代码；而事件是<b>异步且不可见</b>的 ——
+     * 排查"文章发了但搜不到"时，得多跳一层才知道索引是谁写的。
+     * 这里只有 5 个调用点，显式调用反而更好读。
+     */
+    @Autowired
+    private ArticleIndexSyncService articleIndexSyncService;
 
     /**
      * 本 Service 的**自身代理**，专供 {@link #batchSubmit} 使用。
@@ -811,6 +830,10 @@ public class ArticleServiceImpl extends BaseServiceImpl<CmsArticleMapper, CmsArt
         String statusPath = (fromStatus == null ? "未知状态" : fromStatus.name()) + " → " + target.name();
         log.info("立即发布成功 | articleId={} | 发布人={} | 发布时间={} | {}",
                 id, operatorId, now.format(DISPLAY_TIME_FORMATTER), statusPath);
+
+        // 发布后立刻把可检索字段投影到 cms_article_index（验收第 8 条）。
+        // 用 Quietly 版本：索引是派生数据，写失败不能回滚这次发布。
+        articleIndexSyncService.syncIndexQuietly(id);
     }
 
     /**
@@ -1025,6 +1048,10 @@ public class ArticleServiceImpl extends BaseServiceImpl<CmsArticleMapper, CmsArt
         log.info("排期到点自动发布成功 | articleId={} | 排期时间={} | 实际发布时间={} | SCHEDULED → {}",
                 id, article.getScheduleTime().format(DISPLAY_TIME_FORMATTER),
                 now.format(DISPLAY_TIME_FORMATTER), target.name());
+
+        // 定时发布也必须同步索引 —— 否则"排期发的文章搜不到"，而人工点发布能搜到，
+        // 这是最难排查的一类不一致（用户只会说"有时候搜不到"）。
+        articleIndexSyncService.syncIndexQuietly(id);
         return true;
     }
 
@@ -1140,6 +1167,12 @@ public class ArticleServiceImpl extends BaseServiceImpl<CmsArticleMapper, CmsArt
 
         log.info("文章已逻辑删除 | articleId={} | 操作人={} | 原状态={}",
                 id, operatorId, article.getStatus());
+
+        // 删除后索引也必须失效。逻辑删除只改 cms_article.deleted，
+        // 索引表不动的话检索 SQL 的 `ar.deleted = 0` 会让 LEFT JOIN 匹配不上，
+        // 但索引行本身仍是 index_status=1 —— 一旦将来有"只查索引不回表"的接口就会漏。
+        // 显式失效比依赖 JOIN 条件兜底更可靠。
+        articleIndexSyncService.markInvalidQuietly(id);
     }
 
     /**
@@ -1245,26 +1278,34 @@ public class ArticleServiceImpl extends BaseServiceImpl<CmsArticleMapper, CmsArt
         log.info("文章状态变更成功 | articleId={} | 操作人={} | 动作={} | {} → {}",
                 id, operatorId, action.name(),
                 fromStatus == null ? "未知状态" : fromStatus.name(), target.name());
+
+        // 离开"已发布"状态 → 索引必须失效，否则读者端还能搜到一篇已撤回/已下架的文章。
+        // ARCHIVE 不走这里：它有自己的具名钩子 markSearchIndexInvalidOnArchive（见该方法的注释）。
+        if (action != ArticleAction.ARCHIVE) {
+            articleIndexSyncService.markInvalidQuietly(id);
+        }
     }
 
     /**
      * 归档后的"检索索引失效"调用点。
      *
-     * TODO(S14 → 成员D)：{@code cms_article_index} 里这篇文章的索引应当失效
-     *   （{@code index_status = 0}，或按业务约定逻辑删除该行），
-     *   否则读者端的标题检索仍可能命中一篇已经归档、本不该再暴露的文章。
+     * <h3>⚠️ 这里原来是 A 留的空方法（打 TODO 日志），阶段 3-D 由 D 的同步逻辑接管</h3>
+     * <p>A 当时的顾虑是"{@code cms_article_index} 由成员D 主责，擅自在事务里改别人的表
+     * 会拉长事务边界、出问题要跨两个人的代码排查"——这个顾虑是对的，
+     * 所以本方法<b>不是直接写表</b>，而是转手给 {@link ArticleIndexSyncService}，
+     * 由那个类统一决定"失效怎么表示"（改 {@code index_status}，不删行）。
      *
-     * <p>⚠️ <b>本步只留调用点，不实现</b>：{@code cms_article_index} 由成员D 主责维护，
-     * 索引的写入/失效/重建口径都在他那边（S16 的跨域联调要接的正是这条链路）。
-     * 本模块擅自在事务里改别人的表，会带来两个问题：
-     * ① 事务边界被拉长到跨模块（成员D 若在新事务里做索引同步，本事务回滚时那部分不回滚）；
-     * ② 出问题时排查要跨两个人的代码。
-     * <p>留成"一个会打日志的空方法"而不是纯注释，是因为<b>调用点本身是有价值的</b>：
-     * 成员D 接入时只要把这里换成真正的调用即可，
-     * 不需要再去 {@code archive()} 里找"该在哪一行插"。
+     * <p>调用 {@code markInvalidQuietly}：索引是派生数据，
+     * <b>索引失效失败不能让归档回滚</b>——归档是业务事实，索引可以事后用
+     * {@code POST /api/v1/search/rebuild} 补。
+     *
+     * <p>为什么归档单独一个钩子、不和 {@code withdraw/offline} 一起放在
+     * {@link #changeStatusByAction} 里：因为"归档"是终态，它的副作用比另外两个更多
+     * （将来可能还要触发归档通知、清理缓存等），留一个具名方法比在公共方法里
+     * 堆 {@code if (action == ARCHIVE)} 更好扩展。
      */
     private void markSearchIndexInvalidOnArchive(Long articleId) {
-        log.info("TODO(检索索引)：文章已归档，索引失效待成员D 的同步逻辑接管 | articleId={}", articleId);
+        articleIndexSyncService.markInvalidQuietly(articleId);
     }
 
     // ==================== 九、版本快照与回滚（S15） ====================

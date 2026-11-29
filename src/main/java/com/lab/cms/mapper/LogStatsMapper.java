@@ -73,7 +73,11 @@ public interface LogStatsMapper {
     /**
      * 操作日志按执行结果分组计数。
      *
-     * <p>⚠️ 结果是 {@code 0/1}（{@code 1 成功 / 0 失败}），
+     * <p>⚠️ 列名是 {@code result_status}，<b>不是</b> {@code status}。
+     * 合并后 {@code sys_oper_log} 换成了 D 的口径，原来的 {@code status} 列已不存在，
+     * 写成旧名会在运行时报 {@code Unknown column 'status' in 'group statement'}。
+     *
+     * <p>⚠️ 取值仍是 {@code 1 成功 / 0 失败}，
      * 与下面登录日志的 {@code 1/2} <b>不同口径</b> —— 两个方法名字里都写清楚了，
      * 调用方（{@code LogServiceImpl}）也分别按各自常量解释，不互相套用。
      *
@@ -81,8 +85,8 @@ public interface LogStatsMapper {
      * {@code SELECT COUNT(*)}：少一次往返，且两者必然来自同一个快照时刻
      * （否则并发写入时可能出现"成功数 + 失败数 > 总数"）。
      */
-    @Select("SELECT status, COUNT(*) AS cnt FROM sys_oper_log "
-            + "WHERE deleted = 0 GROUP BY status")
+    @Select("SELECT result_status AS status, COUNT(*) AS cnt FROM sys_oper_log "
+            + "WHERE deleted = 0 GROUP BY result_status")
     List<StatusCountVO> countOperByStatus();
 
     /**

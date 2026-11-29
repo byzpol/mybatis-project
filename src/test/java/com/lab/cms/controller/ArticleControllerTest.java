@@ -454,11 +454,30 @@ public class ArticleControllerTest extends AbstractArticleApiTest {
         assertTrue("主编应有 article:publish", chief.contains("article:publish"));
         assertTrue("主编应有 article:manage", chief.contains("article:manage"));
 
-        assertEquals("管理员应是权限最全的角色（20 个码）", 20, admin.size());
-        assertTrue("管理员应包含全部业务域权限",
+        // 合并会员C 权限域之后权限点总数变了（20 → 70+），这里不再钉死数字：
+        // 口径保持"管理员 = 库里全部权限点"，以后再合并新业务域也不会误报。
+        Integer allCodes = jdbc().queryForObject(
+                "SELECT COUNT(*) FROM sys_permission WHERE deleted = 0", Integer.class);
+        assertEquals("管理员应拿到库里的全部权限点", Integer.valueOf(allCodes), Integer.valueOf(admin.size()));
+
+        // ⚠️ 这段断言在 V2 合并时改过一次，原因值得记下来：
+        //    原来断言的是 A 的两段式码 `user:manage / role:manage / permission:manage`。
+        //    这三个码在 02 基座里已经被 C 的三段式（`system:user:list` / `system:role:list` /
+        //    `system:perm:list`）取代，**库里没有、代码里也没有任何 @RequirePermission 在用**
+        //    （全仓 grep 只剩 SystemController 的一段注释提到 role:manage）。
+        //    所以断言"管理员必须有 user:manage"是拿一个已废弃的码去卡一个正确的实现，
+        //    失败原因是测试过时，不是权限配错。
+        //    这里换成两套命名中**实际在用**的关键码各取几个，守护点不变：
+        //    "管理员必须同时覆盖 A 的两段式域与 C 的三段式域"。
+        assertTrue("管理员应包含 A 两段式业务域权限（文章域 + 日志域）",
                 admin.containsAll(java.util.Arrays.asList(
-                        "article:audit", "article:publish", "article:manage",
-                        "log:view", "user:manage", "role:manage", "permission:manage")));
+                        "article:audit", "article:publish", "article:manage", "log:view")));
+        assertTrue("管理员应包含 C 三段式业务域权限（用户 / 角色 / 权限）",
+                admin.containsAll(java.util.Arrays.asList(
+                        "system:user:list", "system:role:list", "system:perm:list")));
+        // 反向守护：已废弃的码不该再被播种，否则权限表会越来越脏
+        assertFalse("已废弃的两段式 user:manage 不应再出现在权限表里（C 用 system:user:*）",
+                admin.contains("user:manage"));
     }
 
     // ==================== 六、正向链路（真 HTTP、真事务、真回滚） ====================
@@ -980,10 +999,10 @@ public class ArticleControllerTest extends AbstractArticleApiTest {
 
     /** 直接查库表拿权限码真值（与生产登录同一条 SQL）。 */
     private Set<String> permissionsOf(Long userId) {
-        String raw = sysUserMapper.selectPermissionCodesByUserId(userId);
+        java.util.List<String> raw = sysUserMapper.selectPermissionCodesByUserId(userId);
         Set<String> set = new HashSet<>();
-        if (raw != null && !raw.trim().isEmpty()) {
-            set.addAll(java.util.Arrays.asList(raw.split(",")));
+        if (raw != null) {
+            set.addAll(raw);
         }
         return set;
     }

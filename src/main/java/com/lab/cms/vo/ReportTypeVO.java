@@ -3,43 +3,52 @@ package com.lab.cms.vo;
 import lombok.Data;
 
 import java.io.Serializable;
+import java.util.List;
 
 /**
- * 报表类型元数据 VO。
+ * 统计维度元数据 VO。
  *
- * <h3>这个接口存在的意义：把"魔法数字"变成可枚举的数据</h3>
- * <p>{@code sys_report.report_type} 是 {@code TINYINT}，取值
- * {@code 1/2/3/4/9}。前端要做一个下拉框让用户选报表类型 ——
- * 如果这个映射只存在于后端代码里，前端就得自己再写一份
- * （然后后端加了一种类型，前端下拉框里没有，用户永远用不到）。
+ * <h3>这个接口存在的意义：把"字符串魔数"变成可枚举的数据</h3>
+ * <p>{@code sys_report.stat_dim} 存的是小写字符串（{@code content} / {@code audit} /
+ * {@code user} / {@code oper}）。前端要做一个下拉框让用户选维度 ——
+ * 如果这个映射只活在后端代码里，前端就得自己抄一份，
+ * 然后后端加了一个维度、前端下拉框里没有，用户永远用不到。
  *
- * <p>所以把类型清单做成一个只读接口，前端渲染下拉框：
- * <b>后端支持几种报表，前端就显示几种</b>，不需要发版对齐。
+ * <p>所以把维度清单做成只读接口，前端渲染下拉框：
+ * <b>后端支持几个维度，前端就显示几个</b>，不需要发版对齐。
+ * {@code metricCodes} 一并返回，前端能据此把表格列也动态渲染出来，
+ * 不必硬编码 {@code article_publish_cnt} 这类指标码。
  *
- * <h3>⚠️ 为什么"支持的类型"与"已实现的类型"要分开说</h3>
- * <p>DDL 的列注释里定义了 5 种（1 文章状态分布 / 2 分类分布 / 3 审核效率 /
- * 4 用户活跃 / 9 自定义），但 S24 只实现了<b>前两种</b>的可计算逻辑。
- * 本 VO 的 {@link #implemented} 字段就是用来表达这个差异的 ——
- * 前端可以据此把未实现的类型置灰，而不是让用户选完再收到
- * {@code REPORT_TYPE_UNSUPPORTED(14001)}。
+ * <h3>⚠️ 字段名从 {@code type} 改成 {@code dim}，是刻意的</h3>
+ * <p>合并前这里是 {@code Integer type}（1/2/3/4/9，对应
+ * {@code sys_report.report_type}）。合并后那一列已经不存在，
+ * 照抄旧字段名会让调用方以为还能传数字。
+ * 现在 {@code dim} 就是 {@code stat_dim} 的原值，<b>与库表一字不差</b> ——
+ * 前端拿到的字符串可以直接回传给 {@code POST /reports/recalc?dim=...}，
+ * 中间不需要任何映射表。
  *
- * <p>把"定义了但没实现"显式暴露出来，而不是在接口清单里假装都有，
- * 是本项目一贯的口径（同类例子见 {@code docs/验收自测表.md} §三）。
+ * <h3>⚠️ 为什么"支持的维度"与"已实现的维度"要分开说</h3>
+ * <p>维度清单里有的项可能暂时没有计算逻辑（比如需要外部数据源的）。
+ * {@link #implemented} 就是用来表达这个差异的 ——
+ * 把"定义了但没实现"显式暴露，而不是在接口清单里假装都有。
  */
 @Data
 public class ReportTypeVO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    /** 报表类型码（对应 {@code sys_report.report_type}）。 */
-    private Integer type;
+    /** 统计维度码（对应 {@code sys_report.stat_dim} 原值，小写）。 */
+    private String dim;
 
-    /** 报表类型名称。 */
+    /** 维度中文名。 */
     private String name;
 
-    /** 该类型的统计口径说明（给运营看，不是给程序看）。 */
+    /** 该维度的统计口径说明（给运营看，不是给程序看）。 */
     private String description;
 
-    /** 后端当前是否已实现该类型的计算逻辑。 */
+    /** 该维度包含的指标码清单，顺序即建议的展示顺序。 */
+    private List<String> metricCodes;
+
+    /** 后端当前是否已实现该维度的计算逻辑。 */
     private Boolean implemented;
 }

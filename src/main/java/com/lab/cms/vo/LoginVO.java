@@ -7,17 +7,12 @@ import java.time.LocalDateTime;
 import java.util.Set;
 
 /**
- * 登录结果 VO。
+ * 登录结果视图对象。
  *
- * <h3>⚠️ 本类绝不包含 password</h3>
- * <p>（Entity 上虽已加 {@code @JsonIgnore}，但那是纵深防御；
- * 真正的保证是"出参只用 VO"这条分层纪律。）
- *
- * <h3>为什么把 permissions 也返回给前端</h3>
- * <p>前端需要它做**按钮级权限控制**（没有 {@code article:publish} 权限就不显示发布按钮）。
- * <p>⚠️ 但这只是**体验优化**，不是安全措施 ——
- * 真正的权限校验在后端 {@code @RequirePermission} 与 Service 的 {@code checkOwnership}。
- * 前端把按钮藏起来，用户改一下请求照样能发出去，后端必须能拦住。
+ * <h3>为什么返回权限集而不是只返回 token</h3>
+ * <p>前端首屏需要：① 侧边栏菜单（按菜单权限过滤）② 按钮级 v-permission 指令的权限表。
+ * 登录时一次性返回，省掉一次"再查一次我是谁"的请求。
+ * 会话本身走 Cookie（JSESSIONID），所以响应里没有 token 字段。
  */
 @Data
 public class LoginVO implements Serializable {
@@ -28,16 +23,18 @@ public class LoginVO implements Serializable {
     private String username;
     private String nickname;
     private String avatar;
-
-    /** 角色码集合 */
+    private Long deptId;
+    private String deptName;
+    /** 角色码集合，如 ["ROLE_EDITOR"] */
     private Set<String> roles;
-
-    /** 权限码集合（前端按钮级控制用） */
+    /** 权限码集合，如 ["system:user:list"] */
     private Set<String> permissions;
-
     /** 是否超级管理员 */
     private Boolean superAdmin;
-
-    /** 本次登录时间 */
+    /** 生效的数据范围码 */
+    private Integer dataScope;
+    /** 数据范围文案 */
+    private String dataScopeDesc;
+    /** 登录时间 */
     private LocalDateTime loginTime;
 }

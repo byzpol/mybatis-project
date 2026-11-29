@@ -82,6 +82,39 @@ public class OperLogVO implements Serializable {
     /** 失败时的错误信息。 */
     private String errorMsg;
 
-    /** 操作时间（业务时间；过滤条件也是打在这一列上）。 */
+    /** 操作时间（合并后取自 {@code create_time}；过滤条件也打在这一列上）。 */
     private LocalDateTime operTime;
+
+    // ==================== 以下为审计域（D）字段，A 侧只透出采集值 ====================
+
+    /**
+     * 链路 ID，形如 {@code "1a2b3c4d-5e6f"}。
+     * <p>用途：5 秒内相同 {@code trace_id + requestUrl} 视为同一次请求，
+     * 审计侧可据此去重。A 侧只生成、不做去重。
+     */
+    private String traceId;
+
+    /** 审计状态码：0 已采集 / 1 已匹配 / 2 已告警 / 3 审计中 / 4 已闭环。 */
+    private Integer logState;
+
+    /** 审计状态中文。 */
+    private String logStateDesc;
+
+    /** 命中的审计规则编号（A 侧为 null）。 */
+    private String ruleCode;
+
+    /** 告警等级：1 低 / 2 中 / 3 高（A 侧为 null）。 */
+    private Integer alertLevel;
+
+    /** 认领该条告警的审计人 ID（A 侧为 null）。 */
+    private Long auditorId;
+
+    /**
+     * 审计结论（闭环时写入）。
+     * <p>只有 {@code logState = 4} 的行有值，其余为 {@code null}。
+     */
+    private String auditResult;
+
+    /** 闭环时间；未闭环为 {@code null}。 */
+    private LocalDateTime closeTime;
 }

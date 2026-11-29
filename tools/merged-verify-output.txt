@@ -1,0 +1,96 @@
+
+==========================================================
+ 合并后主工程真机冒烟  http://localhost:8080/cms-mis
+ 时间 2026-11-26 14:29:24
+==========================================================
+
+【一】健康检查与鉴权入口
+  PASS  健康检查 HTTP 200   [http=200]
+  PASS  健康检查 code=200   [code=200]
+  PASS  主工程探针 ping 可达（未被合并影响）   [http=401]
+  PASS  未登录访问用户列表被拦（401/403）   [http=401]
+
+【二】登录 / 用户态（模块 AuthController + 主工程 /me 别名）
+  PASS  错误口令被拒   [http=200 code=13003]
+  PASS  管理员登录成功   [http=200 code=200]
+  PASS  /auth/me 可用（主工程前端约定路径）   [code=200]
+  PASS  /auth/current 可用（模块路径）   [code=200]
+  PASS  当前用户带着权限集   [权限 65 个]
+
+【三】成员C 权限域：读接口（鉴权切面 + Mapper XML 真查库）
+  PASS  字典 正常返回   [http=200 code=200]
+  PASS  用户列表 正常返回   [http=200 code=200]
+  PASS  用户下拉 正常返回   [http=200 code=200]
+  PASS  角色列表 正常返回   [http=200 code=200]
+  PASS  角色下拉 正常返回   [http=200 code=200]
+  PASS  权限树 正常返回   [http=200 code=200]
+  PASS  菜单树 正常返回   [http=200 code=200]
+  PASS  权限矩阵 正常返回   [http=200 code=200]
+  PASS  部门树 正常返回   [http=200 code=200]
+  PASS  我的申请 正常返回   [http=200 code=200]
+  PASS  待我审批 正常返回   [http=200 code=200]
+  PASS  申请统计 正常返回   [http=200 code=200]
+  PASS  导出任务列表 正常返回   [http=200 code=200]
+  PASS  在线用户 正常返回   [http=200 code=200]
+  PASS  鉴权缓存统计 正常返回   [http=200 code=200]
+  PASS  临时授权临期 正常返回   [http=200 code=200]
+
+【四】主工程原有域（确认合并没弄坏别人的接口）
+  PASS  文章列表 正常返回   [http=200 code=200]
+  PASS  分类树 正常返回   [http=200 code=200]
+  PASS  标签列表 正常返回   [http=200 code=200]
+  PASS  操作日志 正常返回   [http=200 code=200]
+  PASS  登录日志 正常返回   [http=200 code=200]
+  PASS  报表概览 正常返回   [http=200 code=200]
+  PASS  报表类型 正常返回   [http=200 code=200]
+
+【五】越权拦截（垂直越权：普通角色打管理员接口）
+  PASS  只读访客登录成功   [code=200]
+  PASS  viewer 查用户列表被拒（403）   [code=403]
+  PASS  投稿人登录成功   [code=200]
+  PASS  主编登录成功   [code=200]
+  PASS  chief 打 selftest/permission 被拒（403）   [code=403]
+  PASS  admin 打 selftest/permission 通过（200）   [code=200]
+
+
+【六】申请 → 审批 → 授权落库（模块核心链路；申请方用 author，viewer 是专管 403 的角色）
+  PASS  清掉上一轮遗留的待处理申请（脚本可反复跑）   [撤销 0 条]
+  （收尾：撤销待处理工单 0 条，author 角色复位为 ROLE_AUTHOR）
+  PASS  author 提交角色申请   [roleId=5 code=200 msg=角色申请已提交，工单号 AP202611260025]
+  PASS  按工单号找回数字 id   [applyNo=AP202611260025 id=26]
+  PASS  管理员可查工单详情   [code=200]
+  PASS  管理员审批通过   [code=200 msg=审批通过，授权已生效]
+  PASS  重复审批被状态机拦住（13012）   [code=13012 msg=工单当前状态为「已通过」，不能变更为「已驳回」]
+  PASS  审批留痕写入时间线   [留痕 3 条]
+  PASS  审批通过后 author 进入该角色（授权真落库）   [该角色用户=author,auditor,irglb,ieyfb,idulb,igkpb,itlvb]
+
+【七】数据权限（主编=本部门及以下，访客=仅本人）
+  PASS  admin 能看到全部用户   [total=3052]
+  PASS  chief 的数据范围被收窄（或无权访问）   [total=39 code=200]
+
+【八】异步导出任务中心（提交 → 轮询 → 下载 CSV）
+  PASS  提交导出任务   [code=200 msg=导出任务已提交，任务号 EX202611261429253728]
+  PASS  任务出现在列表里   [taskNo=EX202611261429253728]
+  PASS  任务执行成功（status=2）   [status=2 进度=100% 行数=3052 文件=users-EX202611261429253728.csv]
+  PASS  下载文件拿到 CSV 字节流   [http=200 字节=222612]
+  PASS  CSV 有表头且不止一行   [行数≈3059]
+  PASS  删除任务   [code=200]
+
+
+【九】@OperLog 切面（合并后用主工程 WebLogAspect 写库，且一次请求只写一条）
+  PASS  selfTestOperLog 触发成功   [code=200]
+  PASS  操作日志有记录（切面真写库）   [total=615]
+  PASS  一次请求只写一条日志（防双切面重复）   [新增 1 条（期望 1）]
+
+【十】权限缓存与错误处理
+  PASS  清空鉴权缓存   [清掉 3 项]
+  PASS  业务异常走统一返回体（11001）   [http=200 code=11001]
+  PASS  系统异常不泄漏堆栈   [code=500 msg=系统内部错误，请联系管理员]
+
+==========================================================
+ 结果：PASS 60 / FAIL 0 / 共 60 项
+==========================================================
+
+⚠️ 本脚本会真实改动数据（授角色 / 建导出任务 / 清缓存）。
+   跑单元测试之前请先重建库：init.sql → init-memberC-addon.sql → init-memberC-seed.sql
+   否则主工程那两条"投稿人不该有 article:audit"的守卫断言会因为数据被改而变红。

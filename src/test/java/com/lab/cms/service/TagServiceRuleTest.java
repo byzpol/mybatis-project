@@ -381,6 +381,99 @@ public class TagServiceRuleTest {
         }
     }
 
+    // ==================== 三之二、阶段 3-F 新增：标签启停用 ====================
+
+    /** 读 {@code cms_tag.status}（0 停用 / 1 启用）。 */
+    private Integer statusOfTag(Long tagId) {
+        return jdbc().queryForObject("SELECT status FROM cms_tag WHERE id = ?", Integer.class, tagId);
+    }
+
+    private Long updateByOfTag(Long tagId) {
+        Number n = jdbc().queryForObject("SELECT update_by FROM cms_tag WHERE id = ?", Number.class, tagId);
+        return n == null ? null : n.longValue();
+    }
+
+    /**
+     * 启停往返：{@code 1 启用 → 0 停用 → 1 启用}。
+     *
+     * <p>⚠️ 标签域与分类域的处理方式<b>不同</b>：标签直接生效、分类走审批。
+     * 本用例就是"标签是直接生效的"这一点的判据 —— 调完立刻查库就应该是新值，
+     * 若哪天有人给标签也加了审批，这条会立刻失败。
+     */
+    @Test
+    public void testChangeStatusRoundTrip() {
+        Long id = tagService.createTag(dto(uniqueTagName("S24启停")), OPERATOR_ID);
+        assertEquals("新建标签应默认启用(1)", Integer.valueOf(1), statusOfTag(id));
+
+        tagService.changeStatus(id, 0, OPERATOR_ID);
+        assertEquals("应立刻变成停用(0) —— 标签不走审批", Integer.valueOf(0), statusOfTag(id));
+
+        tagService.changeStatus(id, 1, OPERATOR_ID);
+        assertEquals("应立刻回到启用(1)", Integer.valueOf(1), statusOfTag(id));
+        System.out.println("[S24] 标签启停：1 → 0 → 1 直接生效");
+    }
+
+    /**
+     * 非法状态值必须被拒（只接受 0 / 1）。
+     *
+     * <p>⚠️ 这里特意传 <b>2</b>：分类的 5 态里 2 是"已启用"，
+     * 若哪天有人把标签状态也按分类的枚举处理，2 会被当成合法值收下，
+     * 而库里 {@code cms_tag.status} 只有 0/1，前端按 {@code status === 1} 判断就再也匹配不上。
+     */
+    @Test
+    public void testChangeStatusRejectsIllegalValue() {
+        Long id = tagService.createTag(dto(uniqueTagName("S24非法状态")), OPERATOR_ID);
+
+        try {
+            tagService.changeStatus(id, 2, OPERATOR_ID);
+            fail("标签状态只接受 0/1，传 2（分类口径的已启用）必须被拒");
+        } catch (BusinessException e) {
+            assertEquals(ErrorCode.PARAM_ERROR.getCode(), e.getCode());
+            System.out.println("[S24] 标签非法状态被拒：" + e.getMessage());
+        }
+
+        try {
+            tagService.changeStatus(id, null, OPERATOR_ID);
+            fail("status 为 null 必须被拒（否则 setStatus(null) 会被 NOT_NULL 静默跳过）");
+        } catch (BusinessException e) {
+            assertEquals(ErrorCode.PARAM_ERROR.getCode(), e.getCode());
+        }
+        assertEquals("被拒后状态不应变化", Integer.valueOf(1), statusOfTag(id));
+    }
+
+    /**
+     * 幂等：已是目标状态时<b>不写库</b>。
+     *
+     * <p>判据用 {@code update_by} 而不是 {@code update_time}：
+     * {@code update_time} 是秒精度，同一秒内的两次调用看起来一样，测不出差别。
+     * 这里先把 {@code update_by} 改成 999，再调一次"启用一个已启用的标签"，
+     * 若实现真的执行了 UPDATE，{@code update_by} 会被改回操作人 ID。
+     */
+    @Test
+    public void testChangeStatusIsIdempotentWithoutWriting() {
+        Long id = tagService.createTag(dto(uniqueTagName("S24幂等")), OPERATOR_ID);
+        assertEquals("前提：新建即启用", Integer.valueOf(1), statusOfTag(id));
+
+        jdbc().update("UPDATE cms_tag SET update_by = 999 WHERE id = ?", id);
+
+        tagService.changeStatus(id, 1, OPERATOR_ID);
+
+        assertEquals("已是目标状态时不应写库（update_by 应保持哨兵值 999）",
+                Long.valueOf(999L), updateByOfTag(id));
+        assertEquals("状态仍为启用", Integer.valueOf(1), statusOfTag(id));
+        System.out.println("[S24] 标签启停幂等：目标态相同 → 不写库");
+    }
+
+    @Test
+    public void testChangeStatusRejectsUnknownTag() {
+        try {
+            tagService.changeStatus(NOT_EXIST_ID, 0, OPERATOR_ID);
+            fail("不存在的标签应报 12008");
+        } catch (BusinessException e) {
+            assertEquals(ErrorCode.TAG_NOT_FOUND.getCode(), e.getCode());
+        }
+    }
+
     // ==================== 四、⚠️ 缓存列 vs 真实引用数 ====================
 
     /**

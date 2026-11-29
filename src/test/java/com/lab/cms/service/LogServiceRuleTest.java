@@ -80,10 +80,14 @@ public class LogServiceRuleTest {
 
     private void insertOperLog(String module, String operType, String operName, int status,
                               String requestParam) {
+        // ⚠️ 列名是合并后的口径（oper_type/oper_name/status/cost_time/request_param/oper_time
+        //    六列已全部改名或删除）。写旧名不会编译报错，但会在<b>运行时</b>抛
+        //    Unknown column —— 这正是"测试通过、上线 500"最典型的来源。
+        //    request_uri 是 NOT NULL 且无默认值，必须显式给。
         jdbc().update("INSERT INTO sys_oper_log "
-                        + "(module, oper_type, oper_desc, oper_name, status, cost_time, request_param, oper_time) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
-                module, operType, "S24测试操作", operName, status, 12L, requestParam);
+                        + "(module, action, oper_desc, user_name, result_status, cost_ms, req_param, request_uri, create_time) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+                module, operType, "S24测试操作", operName, status, 12L, requestParam, "/api/v1/test");
     }
 
     private void insertLoginLog(String username, int loginStatus, String userAgent) {
@@ -161,7 +165,8 @@ public class LogServiceRuleTest {
         byName.setSize(100);
         assertEquals("按唯一操作人应命中 1 条", Long.valueOf(1L), logService.pageOperLogs(byName).getTotal());
 
-        // ⚠️ 时间过滤打在 oper_time（业务时间），不是 create_time
+        // ⚠️ 时间过滤打在 create_time（合并后 oper_time 已删除，
+        //    create_time 就是"操作发生时间"）
         OperLogQueryDTO inRange = new OperLogQueryDTO();
         inRange.setModule(module);
         inRange.setBeginTime(LocalDateTime.now().minusMinutes(10));
@@ -174,7 +179,7 @@ public class LogServiceRuleTest {
         outOfRange.setEndTime(LocalDateTime.now().minusDays(1));
         assertEquals("区间外应 0 条", Long.valueOf(0L), logService.pageOperLogs(outOfRange).getTotal());
 
-        System.out.println("[S24] 操作日志按 oper_name 与 oper_time 区间过滤正确");
+        System.out.println("[S24] 操作日志按 user_name 与 create_time 区间过滤正确");
     }
 
     @Test
@@ -363,16 +368,17 @@ public class LogServiceRuleTest {
 
         Long dbOperTotal = jdbc().queryForObject(
                 "SELECT COUNT(*) FROM sys_oper_log WHERE deleted = 0", Long.class);
+        // ⚠️ 列名是 result_status（合并后 status 列已不存在）；取值仍是 1 成功 / 0 失败
         Long dbOperSuccess = jdbc().queryForObject(
-                "SELECT COUNT(*) FROM sys_oper_log WHERE deleted = 0 AND status = 1", Long.class);
+                "SELECT COUNT(*) FROM sys_oper_log WHERE deleted = 0 AND result_status = 1", Long.class);
         Long dbOperFail = jdbc().queryForObject(
-                "SELECT COUNT(*) FROM sys_oper_log WHERE deleted = 0 AND status = 0", Long.class);
+                "SELECT COUNT(*) FROM sys_oper_log WHERE deleted = 0 AND result_status = 0", Long.class);
 
         // ⚠️ 断言"统计值 == 直接 SQL 数出来的值"，而不是硬编码数字：
         //    日志表会被真实流量持续写入，硬编码必假失败。
         assertEquals("operTotal 应等于未删除的操作日志总行数", dbOperTotal, vo.getOperTotal());
-        assertEquals("operSuccess 应等于 status=1 的行数", dbOperSuccess, vo.getOperSuccess());
-        assertEquals("operFail 应等于 status=0 的行数", dbOperFail, vo.getOperFail());
+        assertEquals("operSuccess 应等于 result_status=1 的行数", dbOperSuccess, vo.getOperSuccess());
+        assertEquals("operFail 应等于 result_status=0 的行数", dbOperFail, vo.getOperFail());
 
         Long dbLoginTotal = jdbc().queryForObject(
                 "SELECT COUNT(*) FROM sys_login_log WHERE deleted = 0", Long.class);

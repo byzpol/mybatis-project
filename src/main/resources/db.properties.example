@@ -1,73 +1,76 @@
-# ==========================================================
-# 数据库连接配置 - 示例模板
-# ==========================================================
-# 【重要】本文件是模板，用于入库供组员参考。
-#         真正生效的文件是 db.properties（同目录），该文件已被 .gitignore 排除，
-#         永不提交到仓库，永不截图到报告。
-#
-# 使用方式：
-#   1. 复制本文件，重命名为 db.properties
-#   2. 把下面四项改成你本机的实际值
-#   3. db.properties 不要 commit
-#
-# 评分标准明确：硬编码真实账号口令 = 维度三计 0 分。这是红线。
-# ==========================================================
+# ============================================================
+# 数据库连接配置（模板）
+#   1. 复制本文件为 db.properties
+#   2. 把 username / password 改成本机实际值
+#   3. db.properties 已被 .gitignore 排除，永不提交、永不截图进报告
+# 评分标准明确：硬编码真实账号口令 = 相关维度计 0 分（红线）
+# ============================================================
 
-# ---- 驱动类 ----
 jdbc.driver=com.mysql.cj.jdbc.Driver
 
-# ---- 连接串 ----
-# 关键参数说明：
-#   useUnicode=true&characterEncoding=utf8  → 中文不乱码（UTF-8 全链路）
-#   useSSL=false                            → 本地开发不走 SSL（避免证书警告）
-#   serverTimezone=Asia/Shanghai            → MySQL 8+ 必须指定时区，否则报时区错误
-#   allowPublicKeyRetrieval=true            → MySQL 8+ 默认认证方式需允许取公钥
-#                                              ⚠️ 2026-10-16 S08 实测踩坑：
-#                                              root 用户用的是 caching_sha2_password，
-#                                              该模式在服务端有密码缓存，缓存命中走快速认证；
-#                                              **MySQL 一旦重启，缓存清空**，首次连接要走完整认证，
-#                                              在 useSSL=false 下必须向服务端索取 RSA 公钥。
-#                                              少了这个参数 → 报 "Public Key Retrieval is not allowed"，
-#                                              连接池直接起不来，所有数据库操作全挂。
-#                                              症状迷惑点：不重启 MySQL 就一直正常，重启后才炸。
-#                                              （生产环境应改用 useSSL=true&requireSSL=true 而非此参数）
-#   rewriteBatchedStatements=true           → 批量插入性能优化（20 条演示数据批量灌入时有效）
-jdbc.url=jdbc:mysql://localhost:3306/cms_db?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
-
-# ---- 账号口令（改成你本机的）----
+# 库名固定为 ssm_cms_c（业务域三独立演示库）
+#   allowPublicKeyRetrieval=true：MySQL 8 的 caching_sha2_password 在
+#   useSSL=false 下需要向服务端取 RSA 公钥，缺这个参数会报
+#   "Public Key Retrieval is not allowed"，连接池直接起不来
+jdbc.url=jdbc:mysql://localhost:3306/ssm_cms_c?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
 jdbc.username=root
-jdbc.password=your_password_here
+jdbc.password=改成你自己的口令
 
-# ==========================================================
-# Druid 连接池参数
-# ==========================================================
-# 初始连接数
+# ---- Druid 连接池 ----
 druid.initialSize=5
-# 最小空闲连接数
 druid.minIdle=5
-# 最大活跃连接数（课程项目 20 足够，答辩时并发很低）
 druid.maxActive=20
-# 获取连接的最大等待时间（毫秒）
 druid.maxWait=60000
-# 连接有效性检测 SQL
 druid.validationQuery=SELECT 1
-# 空闲连接检测间隔（毫秒）
-druid.timeBetweenEvictionRunsMillis=60000
-# 连接最小生存时间（毫秒）
-druid.minEvictableIdleTimeMillis=300000
-# 申请连接时是否检测（性能略降但更安全）
 druid.testWhileIdle=true
 druid.testOnBorrow=false
 druid.testOnReturn=false
-# 是否缓存 PreparedStatement（MySQL 建议关闭，见 Druid 官方文档）
-druid.poolPreparedStatements=false
-# 关闭连接后是否自动提交（保持默认 true）
-druid.defaultAutoCommit=true
 
-# ==========================================================
-# 日志相关（可选，供 logback 读取；本项目直接在 logback.xml 里写路径）
-# ==========================================================
-# 日志级别：DEBUG / INFO / WARN / ERROR
-log.level=DEBUG
-# 日志文件输出目录
-log.path=./logs
+# ---- 鉴权（业务域三自定义项）----
+# 鉴权缓存 TTL（秒）：授权/回收后由代码显式失效，TTL 只作为兜底
+auth.permission-cache-ttl-seconds=300
+# 超级管理员角色码：该角色直接放行全部权限判断
+auth.super-admin-role=ROLE_ADMIN
+# 登录失败锁定：连续失败次数与锁定时长（分钟）
+auth.login-max-fail=5
+auth.login-lock-minutes=15
+
+# 临时授权：最短有效期（秒）、最长有效期（天）、扫描周期（毫秒）、启动后首次延迟（毫秒）
+auth.grant-min-seconds=10
+auth.grant-max-days=90
+auth.grant-clock-skew-seconds=60
+auth.grant-expire-scan-ms=60000
+auth.grant-expire-initial-delay-ms=30000
+
+# 异步导出：文件目录（相对 Tomcat 工作目录）、文件保留小时数、线程池大小、单任务最大行数
+export.dir=./export
+export.keep-hours=24
+export.pool-size=2
+export.queue-capacity=100
+export.max-rows=10000
+
+# ============================================================
+# 审计规则引擎（阶段 3-E 并入 D 的审计域）
+#   ⚠️ 定时扫描默认关闭：单测环境里跑定时任务会让用例结果
+#      依赖"什么时候跑的"，无法复现。生产部署时改成 true。
+#   规则开关：audit.rule.<规则名>.enable = true/false
+#   规则阈值：audit.rule.<规则名>.threshold = 整数
+#   已实现 R1/R2/R3/R4/R6/R7；R5/R8/R9 缺数据源，见 AuditRuleEngine 类注释
+# ============================================================
+audit.scheduler.enabled=false
+audit.scheduler.cron=0 0/5 * * * ?
+
+audit.rule.whitelist=admin
+audit.rule.night.begin=00:00
+audit.rule.night.end=06:00
+
+audit.rule.highFreq.enable=true
+audit.rule.highFreq.threshold=20
+audit.rule.highDelete.enable=true
+audit.rule.highDelete.threshold=15
+audit.rule.deny.enable=true
+audit.rule.deny.threshold=3
+audit.rule.loginBrute.enable=true
+audit.rule.loginBrute.threshold=5
+audit.rule.sensitive.enable=true
+audit.rule.night.enable=true

@@ -91,7 +91,14 @@ public class ApiPermissionCoverageTest {
             CategoryController.class,
             TagController.class,
             LogController.class,
-            ReportController.class
+            ReportController.class,
+            // ↓ 成员C 权限域合并后新增的六个控制器（合并时漏登记 = 护栏对新代码失效）
+            UserController.class,
+            RoleController.class,
+            PermissionController.class,
+            DeptController.class,
+            ApplyController.class,
+            ExportTaskController.class
     };
 
     /**
@@ -115,6 +122,15 @@ public class ApiPermissionCoverageTest {
         DOMAIN_PREFIX.put(TagController.class, "category:");
         DOMAIN_PREFIX.put(LogController.class, "log:");
         DOMAIN_PREFIX.put(ReportController.class, "report:");
+        // ↓ 成员C 权限域统一用 system: 前缀
+        //   （system:user:* / system:role:* / system:perm:* / system:dept:* /
+        //     system:apply:* / system:export:*）
+        DOMAIN_PREFIX.put(UserController.class, "system:");
+        DOMAIN_PREFIX.put(RoleController.class, "system:");
+        DOMAIN_PREFIX.put(PermissionController.class, "system:");
+        DOMAIN_PREFIX.put(DeptController.class, "system:");
+        DOMAIN_PREFIX.put(ApplyController.class, "system:");
+        DOMAIN_PREFIX.put(ExportTaskController.class, "system:");
     }
 
     /** 全项目"刻意不加 {@code @RequirePermission} 的接口"清单。
@@ -128,6 +144,14 @@ public class ApiPermissionCoverageTest {
             "AuthController#login",
             "AuthController#logout",
             "AuthController#me",
+            // —— 成员C 权限域合并后新增的认证自助入口（同样只要求"已登录"或干脆公开）：
+            //    register / checkUsername 属于未登录态的注册流程；
+            //    current 与 me 等价（保留两条路径是为了兼容两边的前端）；
+            //    changePassword 是自助改密，只能改自己的口令，不需要功能权限。
+            "AuthController#register",
+            "AuthController#checkUsername",
+            "AuthController#current",
+            "AuthController#changePassword",
             // —— 探针：健康检查与回环验证要被监控/部署脚本匿名调用。
             //    ⚠️ HealthController 里带了 S06 的自测端点（page-echo / require-param /
             //    boom / db-roundtrip），它们同样是"验证基座行为"的探针，不承载业务数据。
@@ -139,13 +163,49 @@ public class ApiPermissionCoverageTest {
             // —— 主干自测：S05/S06 留给主干验证用的，只要求登录，不要求功能权限。
             //    如将来删除这些自测接口，本清单同步删。
             "SystemController#health",
+            // 字典接口只返回枚举字典（状态、类型这些标签），任何登录用户渲染页面都要用，
+            // 不承载业务数据，因此不设功能权限。
+            "SystemController#dicts",
             "SystemController#selfTestOperLog",
-            "SystemController#selfTestException"
+            "SystemController#selfTestException",
+            // —— 下拉数据（合并成员C 权限域时补）：只返回 id + 名称，供筛选框与选择器使用，
+            //    不含任何敏感字段；任何登录用户都可能用到，不设功能权限。
+            "RoleController#all",
+            "UserController#options"
             // ⚠️ S24 新增的四个域一个都没进这个清单 —— 它们的每个端点都有权限码。
             //    这正是本清单与 ALL_CONTROLLERS 必须同步维护的意义：
             //    如果有人给新域加了端点又忘了加权限注解，它会出现在"实际无注解集合"里
             //    而不在本清单里，testUnannotatedEndpointsEqualToExemptionList 立刻失败。
     ));
+
+    /**
+     * 「本人资源」型接口：不挂固定功能权限码，越权由 Service 里的归属校验挡住
+     * —— 用户看到的、能下载的、能删的只有自己的东西，超管才看全部。
+     *
+     * <p>与 {@link #EXEMPT_METHODS} 的区别：那一组是"根本不需要身份或只要求已登录"，
+     * 这一组<b>是业务接口</b>（写完数据要记 @OperLog），只是不适合用固定权限码表达
+     * "只能碰自己的"这个语义。把它们塞进固定权限码体系里反而会出错：
+     * 一旦给"导出任务列表"挂上 {@code system:export:manage}，
+     * 普通用户连自己的导出进度都查不了。
+     */
+    private static final Set<String> SELF_SERVICE_METHODS = new LinkedHashSet<>(Arrays.asList(
+            // —— 我的申请：任何人都要能看自己提交过的工单
+            "ApplyController#myApplies",
+            // —— 导出任务：提交 / 列表 / 详情 / 下载 / 删除全是"自己的任务"，
+            //    真正的权限差异（能不能导出用户数据）由 Service 按 taskType 逐个校验
+            "ExportTaskController#submit",
+            "ExportTaskController#page",
+            "ExportTaskController#detail",
+            "ExportTaskController#download",
+            "ExportTaskController#delete"
+    ));
+
+    /** 豁免清单 + 本人资源清单的并集：这两组都不要求固定权限注解。 */
+    private static Set<String> allPermissionFreeMethods() {
+        Set<String> all = new LinkedHashSet<>(EXEMPT_METHODS);
+        all.addAll(SELF_SERVICE_METHODS);
+        return all;
+    }
 
     /** 需要 Spring 上下文里的数据源来核对权限码（拼错注解不会报错，必须查库）。 */
     @Autowired
@@ -332,7 +392,7 @@ public class ApiPermissionCoverageTest {
         // 豁免清单与实际集合必须完全一致（双向比对：多了说明该加注解，少了说明清单过期）
         assertEquals("⚠️ 无权限注解的接口与豁免清单不一致。多的说明该加 @RequirePermission，"
                         + "少的说明清单该删（接口已不再存在或已加注解）",
-                new TreeSet<>(EXEMPT_METHODS), actuallyUnannotated);
+                new TreeSet<>(allPermissionFreeMethods()), actuallyUnannotated);
 
         // 豁免清单里不许出现"其实有注解"的项（写错了或注解后来补上了）
         for (String e : EXEMPT_METHODS) {
@@ -469,6 +529,11 @@ public class ApiPermissionCoverageTest {
                     methods.isEmpty());
 
             for (Method m : methods) {
+                String key = clazz.getSimpleName() + "#" + m.getName();
+                if (allPermissionFreeMethods().contains(key)) {
+                    // 下拉 / 本人资源型接口：已在上面两组清单里登记过理由，这里不重复要求固定权限码
+                    continue;
+                }
                 RequirePermission rp = m.getAnnotation(RequirePermission.class);
                 assertNotNull("⚠️ " + clazz.getSimpleName() + "#" + m.getName()
                         + " 没有 @RequirePermission —— 业务域不允许有豁免接口", rp);
@@ -498,9 +563,15 @@ public class ApiPermissionCoverageTest {
                     assertNotNull(m.getName() + " 的 @OperLog.type 为空", ol.type());
                 } else {
                     readCount++;
-                    assertFalse("⚠️ 读接口 " + m.getName() + " 不该有 @OperLog —— "
-                                    + "查询日志类接口若记日志会形成自我放大",
-                            hasOperLog);
+                    // 下载 / 导出这类"读接口"是有价值的审计动作（谁把数据拉走了），
+                    // 所以 @OperLog.type()==EXPORT 的读接口放行；其余读接口一律不许记日志
+                    // —— 日志查询类接口若记日志会形成自我放大。
+                    boolean auditedExportRead = hasOperLog && m.getAnnotation(OperLog.class).type()
+                            == com.lab.cms.common.enums.OperType.EXPORT;
+                    assertTrue("⚠️ 读接口 " + m.getName() + " 不该有 @OperLog —— "
+                                    + "查询日志类接口若记日志会形成自我放大"
+                                    + "（下载/导出类读接口是例外：那是有价值的审计动作）",
+                            !hasOperLog || auditedExportRead);
                 }
                 inventory.append(String.format("  %-6s %-22s → %s%n",
                         verb(m), m.getName(), Arrays.toString(rp.value())));

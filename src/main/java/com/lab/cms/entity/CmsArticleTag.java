@@ -6,47 +6,58 @@ import com.lab.cms.base.BaseEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
+import java.time.LocalDateTime;
+
 /**
  * 文章-标签关联实体，对应表 {@code cms_article_tag}。
  *
- * <h3>⚠️ 这是一张"关联表"，但本项目仍然给它逻辑删除</h3>
+ * <h3>⚠️ 这是一张"关联表"，但仍然给它逻辑删除</h3>
  * <p>纯关联表在教科书里通常直接物理删除（插一行、删一行，没有历史价值）。
  * 本项目不这样做，原因有二：
  * <ol>
- *   <li>17 张表统一带 {@code deleted} + 审计四字段是 S18 定下的硬约束，
+ *   <li>21 张表统一带 {@code deleted} + 审计四字段是硬约束，
  *       开一个例外会让"全表口径一致"这句话立不住；</li>
  *   <li>审计四字段在这里<b>是有用的</b>：{@code create_by} 是"谁给它打的标"、
  *       {@code update_by} 是"谁取消的" —— 物理删除会把这些一起抹掉。</li>
  * </ol>
  *
- * <h3>⚠️ 唯一键 {@code uk_article_tag(article_id, tag_id, deleted)} ⇒ 必须"复活"而不是"重插"</h3>
- * <p>这是本表最需要小心的地方，也是 S24 相对 S18 的<b>实质性推进</b>：
+ * <h3>⚠️⚠️ 合并后有一处关键事实变了：<b>本表没有唯一键</b></h3>
+ * <p>A 原来的 {@code init.sql} 里有
+ * {@code uk_article_tag(article_id, tag_id, deleted)}，
+ * 本类原先的注释也整段建立在"有唯一键、所以要复活"的推理上。
  *
- * <p>S18 建索引时的注释已经预告了这个坑（原文：<i>"取消标签后重新打同一标签会撞 1062"</i>），
- * 但那句话当时只是<b>注释里的预判</b> —— 因为标签功能没做，这段代码路径<b>根本没人走到</b>。
- * S24 把功能做出来了，于是这条预判变成必须处理的事实。
+ * <p><b>合并后的 DDL 没有这个唯一键</b>，理由：
+ * B 的分类标签域里存在"解绑 → 再绑 → 再解绑"的序列，若唯一键是
+ * {@code (article_id, tag_id, deleted)}，第二次解绑就会撞 1062
+ * （库中已有 {@code (A,T,1)}，又要写入一条 {@code (A,T,1)}）。
+ * 两边都要能用，只能取其一，最终选择<b>不加唯一键、由应用层保证单行</b>。
  *
- * <p>设某文章 A 与标签 T 的交互序列：<pre>
- *   ① 打标        → INSERT (A, T, deleted=0)         库中: [(A,T,0)]
- *   ② 取消        → UPDATE set deleted=1             库中: [(A,T,1)]
- *   ③ 再打标      → INSERT (A, T, 0)  ← 不与 (A,T,1) 冲突，能插进去
- *                  库中: [(A,T,1), (A,T,0)]
- *   ④ 再取消      → UPDATE set deleted=1  ← ⚠️ 要产生第二行 (A,T,1) ⇒ 撞 1062
+ * <h3>那么"单行"怎么保证</h3>
+ * <p>靠 {@link com.lab.cms.mapper.CmsArticleTagMapper} 的"先查后插 + 复活"三步：
+ * <pre>
+ *   ① selectAnyRowId(articleId, tagId)   ← 含已删除行，不经过逻辑删除改写
+ *   ② 查到 → reviveRow(id)               （deleted: 1 → 0）
+ *      查不到 → INSERT 一行新的
+ *   ③ 取消 → softDeleteRow(id)           （deleted: 0 → 1）
  * </pre>
+ * <p>只要所有写入口都走这三步，库里对任意 {@code (article_id, tag_id)}
+ * <b>永远只有一行</b>，序列可以无限循环。
  *
- * <p><b>解法：第 ③ 步不做 INSERT，而是把第 ② 步那行"复活"</b>
- * （{@code UPDATE ... SET deleted = 0 WHERE id = ? AND deleted = 1}）。
- * 这样库里对任意 {@code (article_id, tag_id)} <b>永远只有一行</b>，
- * 唯一的那个 {@code (A, T, 1)} 也只可能出现一次 —— ④ 再也不会冲突，
- * 而且序列可以无限循环下去。
+ * <p>⚠️ <b>代价必须如实登记</b>：没有唯一键就没有数据库兜底。
+ * 两个请求并发执行"① 查不到 → ① 查不到 → 都 INSERT"时，
+ * 会产生<b>两行 {@code (A,T,0)}</b>，表现为前端标签重复显示。
+ * 概率低（同一用户对同一文章同一标签的并发操作），但确实存在。
+ * 缓解办法是在标签聚合查询里加 {@code DISTINCT}；
+ * 彻底解决要加唯一键，但那会挡住 B 的二次解绑 —— 取舍已定，不再回改。
  *
- * <p>复活与删除都不能走 MP 的 {@code deleteById} / {@code updateById}：
- * 前者生成的 SQL 是 {@code WHERE deleted = 0}，<b>查不到已删除的那一行</b>；
- * 后者受 {@code FieldStrategy.NOT_NULL} 影响会跳过 null 字段。
- * 因此走 {@link com.lab.cms.mapper.CmsArticleTagMapper} 里的两条显式 SQL。
- *
- * <p>⚠️ 这段推理的每一句都在 S24 用真机 SQL 验过（含"只留一行"的断言），
- * 不是纸面推演 —— 见 {@code docs/S24-分类标签与日志接口实测记录.md}。
+ * <h3>{@code bind_by} / {@code bind_time} 与审计四字段的关系</h3>
+ * <p>这两个是 B 的业务字段（"谁在什么时候把这个标签绑上去的"），
+ * 语义与 {@code create_by} / {@code create_time} 重叠，但<b>生命周期不同</b>：
+ * 复活一行时 {@code create_*} 保持不变（首次绑定的痕迹），
+ * {@code bind_*} 应当刷新成本次绑定的时间与人。
+ * A 侧目前的复活逻辑只更新 {@code update_*}，不写 {@code bind_*}
+ * —— 这两列暂时为 null，等 B 并入时由 B 的绑定逻辑写入。
+ * 两列均可空，不影响现有功能。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -62,4 +73,19 @@ public class CmsArticleTag extends BaseEntity {
     /** 标签 ID（逻辑外键 {@code cms_tag.id}）。 */
     @TableField("tag_id")
     private Long tagId;
+
+    /**
+     * 绑定人 ID（B 的业务字段，可空）。
+     * <p>与 {@code create_by} 的区别见类注释末节：复活时应刷新，首次绑定时二者相同。
+     */
+    @TableField("bind_by")
+    private Long bindBy;
+
+    /**
+     * 绑定时间（B 的业务字段，可空）。
+     * <p>⚠️ 与 {@code create_time} 不同：复活一行时 {@code create_time} 不变，
+     * 本字段应刷新为本次绑定时间。
+     */
+    @TableField("bind_time")
+    private LocalDateTime bindTime;
 }

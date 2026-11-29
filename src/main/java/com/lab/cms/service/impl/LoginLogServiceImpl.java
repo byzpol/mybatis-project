@@ -1,5 +1,9 @@
 package com.lab.cms.service.impl;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.lab.cms.common.result.PageQuery;
+import com.lab.cms.common.result.PageResult;
 import com.lab.cms.entity.SysLoginLog;
 import com.lab.cms.mapper.SysLoginLogMapper;
 import com.lab.cms.service.LoginLogService;
@@ -11,22 +15,27 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
 
 /**
- * 登录日志写入实现（独立事务）。
+ * 登录日志服务实现。
  *
- * <p>核心就是方法上那个 {@code propagation = Propagation.REQUIRES_NEW}：
- * 调用方（{@code AuthServiceImpl#login}）即使因为密码错误把外层事务回滚了，
- * 本方法开的这一个事务已经在<b>抛异常之前</b>提交完毕，日志留得下来。
- *
- * <p>⚠️ 为什么调 {@code REQUIRES_NEW} 时不担心连接池被占满：
- * 这只在登录这一条路径上、且方法体只有一条 INSERT 就结束，
- * 不会出现"长事务嵌套长事务"的堆积。Druid 默认连接数足够。
+ * <h3>⚠️ 三个必须做对的细节</h3>
+ * <ol>
+ *   <li><b>独立事务</b>：登录失败路径是"写日志 → 抛异常"，共用事务会把日志一起回滚。</li>
+ *   <li><b>写库失败不影响登录</b>：日志是辅助功能，写不进去只降级为文件日志。</li>
+ *   <li><b>UA 截断</b>：User-Agent 可能很长（客户端可任意构造），列宽 255，
+ *       超长会导致"日志写不进去"，这里先截断。</li>
+ * </ol>
  */
 @Service
 public class LoginLogServiceImpl implements LoginLogService {
 
     private static final Logger log = LoggerFactory.getLogger(LoginLogServiceImpl.class);
+
+    /** User-Agent 列宽 */
+    private static final int MAX_UA_LENGTH = 255;
 
     @Autowired
     private SysLoginLogMapper sysLoginLogMapper;
@@ -34,35 +43,48 @@ public class LoginLogServiceImpl implements LoginLogService {
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void record(String username, Long userId, String ip, String userAgent,
-                       int loginStatus, String message) {
+                       int status, String message) {
         try {
-            SysLoginLog entity = new SysLoginLog();
-            entity.setUsername(truncate(username, 50));
-            entity.setUserId(userId);
-            entity.setIp(truncate(ip, 50));
-            entity.setUserAgent(truncate(userAgent, 500));
-            entity.setLoginStatus(loginStatus);
-            entity.setMessage(truncate(message, 255));
-            entity.setLoginTime(LocalDateTime.now());
-            sysLoginLogMapper.insert(entity);
+            SysLoginLog entry = new SysLoginLog();
+            entry.setUsername(username);
+            entry.setUserId(userId);
+            entry.setIp(ip);
+            entry.setUserAgent(truncate(userAgent, MAX_UA_LENGTH));
+            entry.setLoginStatus(status);
+            entry.setMessage(truncate(message, 200));
+            entry.setLoginTime(LocalDateTime.now());
+            sysLoginLogMapper.insert(entry);
         } catch (Exception e) {
-            // ⚠️ 写日志失败绝不影响登录流程本身：用户不该因为日志表的问题看到 500。
-            // ⚠️ 传异常对象而不是只拼 e.getMessage()：Spring 的 DataAccessException
-            //    翻译后 getMessage() 可能为空，真正原因在 cause 里（与 WebLogAspect 同处理）。
-            log.warn("登录日志写库失败（不影响登录流程） | username={}", username, e);
+            // 日志写库失败绝不能影响登录本身（用户登录成功却因日志表满而报错，体验极差）
+            log.warn("登录日志写库失败（已降级为文件日志）| username={} | 原因={}", username, e.getMessage());
         }
     }
 
-    /**
-     * 字符串截断，防字段超长导致日志写入失败。
-     *
-     * <p>超长在 {@code STRICT_TRANS_TABLES} 下会抛 {@code DataIntegrityViolationException(1406)}，
-     * 一条 UA 过长的移动端请求就能让整条日志写不进去 —— 所以先截断再写。
-     */
-    private String truncate(String value, int maxLength) {
-        if (value == null) {
+    @Override
+    public PageResult<SysLoginLog> page(PageQuery query, String username, Integer loginStatus,
+                                        LocalDateTime beginTime, LocalDateTime endTime) {
+        query.normalize();
+        Page<SysLoginLog> page = new Page<>(query.getPage(), query.getSize());
+        IPage<SysLoginLog> result = sysLoginLogMapper.selectLoginLogPage(
+                page, trimToNull(username), loginStatus, beginTime, endTime);
+        return PageResult.of(result);
+    }
+
+    @Override
+    public List<SysLoginLog> recent(int limit) {
+        int safeLimit = limit <= 0 ? 10 : Math.min(limit, 200);
+        List<SysLoginLog> list = sysLoginLogMapper.selectRecent(safeLimit);
+        return list == null ? Collections.emptyList() : list;
+    }
+
+    private String trimToNull(String s) {
+        return (s == null || s.trim().isEmpty()) ? null : s.trim();
+    }
+
+    private String truncate(String s, int max) {
+        if (s == null) {
             return null;
         }
-        return value.length() <= maxLength ? value : value.substring(0, maxLength);
+        return s.length() <= max ? s : s.substring(0, max);
     }
 }

@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysUserRoleMapper 的 SQL 映射（关联表：一律物理删除）。
+-->
+<mapper namespace="com.lab.cms.mapper.SysUserRoleMapper">
+
+    <select id="selectRoleIdsByUserId" resultType="java.lang.Long">
+        SELECT role_id
+        FROM sys_user_role
+        WHERE user_id = #{userId}
+          AND deleted = 0
+    </select>
+
+    <select id="selectUserIdsByRoleId" resultType="java.lang.Long">
+        SELECT user_id
+        FROM sys_user_role
+        WHERE role_id = #{roleId}
+          AND deleted = 0
+    </select>
+
+    <select id="countByRoleId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_user_role
+        WHERE role_id = #{roleId}
+          AND deleted = 0
+    </select>
+
+    <select id="countByUserId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_user_role
+        WHERE user_id = #{userId}
+          AND deleted = 0
+    </select>
+
+    <!-- 物理删除：逻辑删除会撞 uk_user_role(user_id, role_id, deleted) -->
+    <delete id="deleteByUserId">
+        DELETE FROM sys_user_role WHERE user_id = #{userId}
+    </delete>
+
+    <delete id="deleteByRoleId">
+        DELETE FROM sys_user_role WHERE role_id = #{roleId}
+    </delete>
+
+    <!--
+        批量授权（永久）：一条 INSERT 插 N 行。
+        对比 mysql-connector-j 的 rewriteBatchedStatements=true + 循环 insert，
+        这里是一条真正的多值 INSERT，round-trip 从 N 次降到 1 次。
+    -->
+    <insert id="insertBatch">
+        INSERT INTO sys_user_role (user_id, role_id, create_by, create_time, update_by, update_time, deleted)
+        VALUES
+        <foreach collection="roleIds" item="roleId" separator=",">
+            (#{userId}, #{roleId}, #{operatorId}, #{now}, #{operatorId}, #{now}, 0)
+        </foreach>
+    </insert>
+    <!-- 批量授权（带有效期）：临时授权走这条 -->
+    <insert id="insertTemporaryBatch">
+        INSERT INTO sys_user_role
+            (user_id, role_id, start_time, end_time, apply_id, create_by, create_time, update_by, update_time, deleted)
+        VALUES
+        <foreach collection="roleIds" item="roleId" separator=",">
+            (#{userId}, #{roleId}, #{startTime}, #{endTime}, #{applyId},
+             #{operatorId}, #{now}, #{operatorId}, #{now}, 0)
+        </foreach>
+    </insert>
+
+    <!-- 到期扫描：走 idx_ur_end_time 索引，limit 分批 -->
+    <select id="selectExpired" resultType="com.lab.cms.entity.SysUserRole">
+        SELECT id, user_id, role_id, start_time, end_time, apply_id, create_by, create_time
+        FROM sys_user_role
+        WHERE deleted = 0
+          AND end_time IS NOT NULL
+          AND end_time &lt;= #{now}
+        ORDER BY end_time ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 某用户的临时授权清单（带用户名与角色名，一次 JOIN 查完，避免 N+1） -->
+    <select id="selectTemporaryByUserId" resultType="com.lab.cms.vo.TemporaryGrantVO">
+        SELECT ur.id,
+               ur.user_id  AS userId,
+               u.username,
+               u.nickname,
+               ur.role_id  AS roleId,
+               r.role_name AS roleName,
+               r.role_code AS roleCode,
+               ur.start_time AS startTime,
+               ur.end_time   AS endTime,
+               ur.apply_id   AS applyId
+        FROM sys_user_role ur
+                 INNER JOIN sys_user u ON u.id = ur.user_id AND u.deleted = 0
+                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0
+        WHERE ur.deleted = 0
+          AND ur.end_time IS NOT NULL
+          AND ur.user_id = #{userId}
+        ORDER BY ur.end_time ASC
+    </select>
+
+    <!-- 即将到期（续期提醒用）：now < end_time <= deadline -->
+    <select id="selectExpiringBetween" resultType="com.lab.cms.vo.TemporaryGrantVO">
+        SELECT ur.id,
+               ur.user_id  AS userId,
+               u.username,
+               u.nickname,
+               ur.role_id  AS roleId,
+               r.role_name AS roleName,
+               r.role_code AS roleCode,
+               ur.start_time AS startTime,
+               ur.end_time   AS endTime,
+               ur.apply_id   AS applyId
+        FROM sys_user_role ur
+                 INNER JOIN sys_user u ON u.id = ur.user_id AND u.deleted = 0
+                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0
+        WHERE ur.deleted = 0
+          AND ur.end_time IS NOT NULL
+          AND ur.end_time &gt; #{now}
+          AND ur.end_time &lt;= #{deadline}
+        ORDER BY ur.end_time ASC
+    </select>
+
+    <!-- 物理删除单行（到期回收用） -->
+    <delete id="deleteRowById">
+        DELETE FROM sys_user_role WHERE id = #{id}
+    </delete>
+
+</mapper>

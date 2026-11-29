@@ -235,11 +235,11 @@ public abstract class AbstractArticleApiTest {
     }
 
     /** 与 {@code AuthServiceImpl#splitToSet} 同语义。 */
-    private Set<String> splitToSet(String commaSeparated) {
-        if (commaSeparated == null || commaSeparated.trim().isEmpty()) {
+    private Set<String> splitToSet(java.util.List<String> codes) {
+        if (codes == null || codes.isEmpty()) {
             return Collections.emptySet();
         }
-        return new LinkedHashSet<>(Arrays.asList(commaSeparated.split(",")));
+        return new LinkedHashSet<>(codes);
     }
 
     /** 造一个合法的保存入参（标题唯一，避免与种子数据或其他用例同名）。 */

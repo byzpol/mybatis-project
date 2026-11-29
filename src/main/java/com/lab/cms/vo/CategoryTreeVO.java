@@ -1,5 +1,6 @@
 package com.lab.cms.vo;
 
+import com.lab.cms.util.TreeNode;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -38,10 +39,38 @@ import java.util.List;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class CategoryTreeVO extends CategoryVO implements Serializable {
+public class CategoryTreeVO extends CategoryVO implements TreeNode<CategoryTreeVO>, Serializable {
 
     private static final long serialVersionUID = 1L;
 
     /** 子节点；叶子节点为 {@code null}（见类注释）。 */
     private List<CategoryTreeVO> children;
+
+    /* ==================== TreeNode 契约 ==================== */
+
+    /*
+     * ⚠️ 本类同时有两套"取 id / 取父级 / 取排序"的方法：
+     *   - 业务字段：getId() / getParentId() / getSortNo()（由父类 CategoryVO 提供）
+     *   - 树契约：getNodeId() / getNodeParentId() / getNodeSort()（下面三个）
+     * 后者只是前者的转发，不另存一份数据 —— 目的仅是让 TreeUtils 能泛型复用。
+     * 绝不能让这两个来源产生分歧（比如树排序读 sortNo、列表排序读 nodeSort），
+     * 所以这里只做 return 转发，不加任何逻辑。
+     */
+
+    @Override
+    public Long getNodeId() {
+        return getId();
+    }
+
+    @Override
+    public Long getNodeParentId() {
+        return getParentId();
+    }
+
+    @Override
+    public Integer getNodeSort() {
+        return getSortNo();
+    }
+
+    /* getChildren() / setChildren() 由 Lombok @Data 依字段生成，已满足契约 */
 }

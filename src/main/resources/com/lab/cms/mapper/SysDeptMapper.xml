@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysDeptMapper 的 SQL 映射。
+-->
+<mapper namespace="com.lab.cms.mapper.SysDeptMapper">
+
+    <!--
+        本部门 + 全部子孙部门。
+        FIND_IN_SET(100, '0,100,101') = 2 —— 一趟扫表就能判定"是否在我的子树里"，
+        等价递归写法需要发 N 次查询（N = 树的深度）。
+    -->
+    <select id="selectSubtreeIds" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_dept
+        WHERE deleted = 0
+          AND (id = #{deptId} OR FIND_IN_SET(#{deptId}, ancestors))
+    </select>
+
+    <select id="countUsersByDeptId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_user
+        WHERE dept_id = #{deptId}
+          AND deleted = 0
+    </select>
+
+    <select id="countChildrenByParentId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_dept
+        WHERE parent_id = #{parentId}
+          AND deleted = 0
+    </select>
+
+    <!-- 部门列表：带每个部门的用户数（一条 SQL，不用循环查） -->
+    <select id="selectDeptListWithUserCount" resultType="com.lab.cms.vo.DeptVO">
+        SELECT d.id,
+               d.parent_id  AS parentId,
+               d.ancestors,
+               d.dept_name  AS deptName,
+               d.order_num  AS orderNum,
+               d.leader,
+               d.phone,
+               d.email,
+               d.status,
+               (SELECT COUNT(*) FROM sys_user u
+                WHERE u.dept_id = d.id AND u.deleted = 0) AS userCount
+        FROM sys_dept d
+        WHERE d.deleted = 0
+        ORDER BY d.parent_id ASC, d.order_num ASC, d.id ASC
+    </select>
+
+    <!--
+        部门移动后级联更新子孙的祖先串。
+        做法：把每个子孙 ancestors 中"以 oldPath 开头"的那一段替换成 newPath。
+        ⚠️ 必须用 CHAR_LENGTH + SUBSTRING 精确截断，不能用 REPLACE（可能误伤中间片段）。
+    -->
+    <update id="updateDescendantsAncestors">
+        UPDATE sys_dept
+        SET ancestors = CONCAT(#{newPath}, SUBSTRING(ancestors, CHAR_LENGTH(#{oldPath}) + 1))
+        WHERE deleted = 0
+          AND FIND_IN_SET(#{deptId}, ancestors)
+    </update>
+
+</mapper>

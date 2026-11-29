@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysApplyApprovalLogMapper 的 SQL 映射。
+-->
+<mapper namespace="com.lab.cms.mapper.SysApplyApprovalLogMapper">
+
+    <!-- 时间线：按发生时间升序 -->
+    <select id="selectByApplyId" resultType="com.lab.cms.entity.SysApplyApprovalLog">
+        SELECT id, apply_id, action, operator_id, operator_name, opinion, create_time
+        FROM sys_apply_approval_log
+        WHERE apply_id = #{applyId}
+        ORDER BY create_time ASC, id ASC
+    </select>
+
+</mapper>

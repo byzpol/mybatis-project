@@ -9,6 +9,7 @@ import com.lab.cms.common.result.Result;
 import com.lab.cms.dto.ArticleTagBindDTO;
 import com.lab.cms.dto.TagQueryDTO;
 import com.lab.cms.dto.TagSaveDTO;
+import com.lab.cms.dto.TagStatusDTO;
 import com.lab.cms.service.TagService;
 import com.lab.cms.vo.TagVO;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,7 +26,11 @@ import javax.validation.Valid;
 import java.util.List;
 
 /**
- * 标签接口。<b>共 7 个端点</b>（4 个写、3 个读）。
+ * 标签接口。<b>共 8 个端点</b>（5 个写、3 个读）。
+ *
+ * <p>阶段 3-F 并入 B 的 {@code PUT /status}（启停用），其余 7 个端点在阶段 2
+ * 已按库表口径实现，与 B 的 6 个端点一一对应（B 的 {@code PUT}/{@code DELETE}
+ * 用 body 传 id，这里改成路径 id）。
  *
  * <h3>⚠️ 为什么"文章打标"放在标签域而不是文章域</h3>
  * <p>更"RESTful"的写法是 {@code PUT /api/v1/articles/{id}/tags}，
@@ -161,6 +166,36 @@ public class TagController extends BaseController {
                                            @RequestBody @Valid ArticleTagBindDTO dto) {
         int count = tagService.bindArticleTags(articleId, dto.getTagIds(), requireCurrentUserId());
         return Result.success("标签已保存", count);
+    }
+
+    /**
+     * 启用 / 停用标签（<b>直接生效</b>，不走审批）。
+     * {@code PUT /api/v1/tags/status}，权限 {@code category:manage}。
+     *
+     * <p>来源：B 的 {@code PUT /api/tag/status}，阶段 3-F 并入。
+     *
+     * <p>请求体：{@code {"id":3,"status":0}}（<b>0 停用 / 1 启用</b>）。
+     *
+     * <h3>⚠️ 为什么这个直接用 {@code PUT} 而不像分类那样"提申请"</h3>
+     * <p>标签没有审批流，也没有审批流水表（21 张表里只有
+     * {@code cms_category_audit_log}）。停用只影响"新文章能不能打"，
+     * 已打的关联原样保留 —— 它是可逆的低风险开关，不像分类变更会影响整棵树的导航。
+     *
+     * <h3>⚠️ 为什么 id 在 body 里而不是路径上</h3>
+     * <p>B 的原始设计如此，保持它。同类的"改一个字段"动作
+     * （{@code PUT /{id}} 改名用路径 id）与本端点形状不同，
+     * 这一点略显不一致；但要改成路径 id 就得动 B 的 DTO，
+     * 而 B 的标签域没有其他改动需求，不值得为一个 URL 形状去改它的交付物。
+     *
+     * <p>⚠️ 幂等：已是目标状态时直接返回成功，不写库（不刷新 {@code update_time}）。
+     */
+    @PutMapping("/status")
+    @RequirePermission("category:manage")
+    @OperLog(module = "标签管理", type = OperType.UPDATE, desc = "标签启停用")
+    public Result<Void> changeStatus(@RequestBody @Valid TagStatusDTO dto) {
+        tagService.changeStatus(dto.getId(), dto.getStatus(), requireCurrentUserId());
+        return Result.<Void>success(dto.getStatus() != null && dto.getStatus() == 1
+                ? "标签已启用" : "标签已停用", null);
     }
 
     /**

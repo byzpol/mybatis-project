@@ -119,6 +119,12 @@ public class CurrentUserArgumentResolver implements HandlerMethodArgumentResolve
      * @return 登录用户；未登录返回 {@code null}
      */
     public static LoginUser getCurrentUser() {
+        // ① 异步任务（导出任务等）没有请求上下文，改用线程内快照
+        LoginUser asyncUser = com.lab.cms.support.LoginUserContext.get();
+        if (asyncUser != null) {
+            return asyncUser;
+        }
+        // ② 正常 HTTP 请求：从 Session 取
         ServletRequestAttributes attributes =
                 (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         if (attributes == null) {

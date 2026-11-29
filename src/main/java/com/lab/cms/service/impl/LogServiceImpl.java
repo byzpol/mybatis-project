@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.metadata.OrderItem;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.lab.cms.common.enums.LogStateEnum;
 import com.lab.cms.common.enums.OperType;
 import com.lab.cms.common.exception.BusinessException;
 import com.lab.cms.common.exception.ErrorCode;
@@ -90,8 +91,13 @@ public class LogServiceImpl implements LogService {
      */
     private static final int LOGIN_STATUS_FAIL = 2;
 
-    /** 操作日志可排序列（库表列名）。 */
-    private static final String[] OPER_SORTABLE_COLUMNS = {"oper_time", "cost_time", "id"};
+    /**
+     * 操作日志可排序列（库表列名）。
+     * <p>⚠️ 是 {@code create_time} 与 {@code cost_ms}，不是 {@code oper_time} / {@code cost_time}
+     * —— 后两列在合并后已被删除/改名，写旧名会让排序直接报
+     * {@code Unknown column}。
+     */
+    private static final String[] OPER_SORTABLE_COLUMNS = {"create_time", "cost_ms", "id"};
 
     /** 登录日志可排序列（库表列名）。 */
     private static final String[] LOGIN_SORTABLE_COLUMNS = {"login_time", "id"};
@@ -118,30 +124,32 @@ public class LogServiceImpl implements LogService {
             wrapper.apply("module LIKE {0}", SqlLikeUtil.containsPattern(q.getModule()));
         }
         if (StringUtils.hasText(q.getOperName())) {
-            // oper_name 是冗余列（WebLogAspect 写入时就存了用户名），
-            // 所以这里不需要 JOIN sys_user —— 查日志时不该再去用户表。
-            wrapper.apply("oper_name LIKE {0}", SqlLikeUtil.containsPattern(q.getOperName()));
+            // ⚠️ 列名是 user_name（原来的 oper_name 已随合并删除）。
+            //    user_name 是冗余列（WebLogAspect 写入时就存了用户名），
+            //    所以这里不需要 JOIN sys_user —— 查日志时不该再去用户表。
+            wrapper.apply("user_name LIKE {0}", SqlLikeUtil.containsPattern(q.getOperName()));
         }
         if (StringUtils.hasText(q.getOperType())) {
-            wrapper.eq(SysOperLog::getOperType, q.getOperType());
+            // 实体属性名从 operType 改成 action，语义不变（存 OperType 枚举名）
+            wrapper.eq(SysOperLog::getAction, q.getOperType());
         }
         if (q.getStatus() != null) {
-            wrapper.eq(SysOperLog::getStatus, q.getStatus());
+            wrapper.eq(SysOperLog::getResultStatus, q.getStatus());
         }
-        // ⚠️ 时间过滤打在 oper_time（业务时间）而不是 create_time（审计时间）——
-        //    见 OperLogQueryDTO 的类注释。
+        // ⚠️ 时间过滤打在 create_time —— 合并后 oper_time 列已删除，
+        //    create_time 就是"操作发生时间"（写时即刻插入，差值毫秒级）。
         if (q.getBeginTime() != null) {
-            wrapper.ge(SysOperLog::getOperTime, q.getBeginTime());
+            wrapper.ge(SysOperLog::getCreateTime, q.getBeginTime());
         }
         if (q.getEndTime() != null) {
-            wrapper.le(SysOperLog::getOperTime, q.getEndTime());
+            wrapper.le(SysOperLog::getCreateTime, q.getEndTime());
         }
 
         Page<SysOperLog> mpPage = q.toMpPage(OPER_SORTABLE_COLUMNS);
         if (!q.hasSortField()) {
-            // 补 id 得到确定全序：oper_time 是 DATETIME 秒精度，同一秒内多条是常态
-            // （一次批量提交会写出好几条），只按 oper_time 排序翻页会重复/漏行。
-            mpPage.addOrder(OrderItem.desc("oper_time"), OrderItem.desc("id"));
+            // 补 id 得到确定全序：create_time 是 DATETIME 秒精度，同一秒内多条是常态
+            // （一次批量提交会写出好几条），只按时间排序翻页会重复/漏行。
+            mpPage.addOrder(OrderItem.desc("create_time"), OrderItem.desc("id"));
         }
 
         IPage<SysOperLog> page = operLogMapper.selectPage(mpPage, wrapper);
@@ -340,27 +348,52 @@ public class LogServiceImpl implements LogService {
      * 库里是<b>枚举名</b>（{@code WebLogAspect} 写的是 {@code annotation.type().name()}），
      * 反查不到（历史脏值/枚举改过名）时给 {@code null} 而不是报错 ——
      * 类型展示不出来不该让整页日志打不开。
+     *
+     * <h3>⚠️ 这里做了一层"改名映射"，是刻意的</h3>
+     * <p>库表列换了名（{@code user_id / action / request_uri / client_ip / cost_ms /
+     * result_status / create_time}），但 <b>VO 的字段名保持不变</b>
+     * （{@code operId / operType / requestUrl / operIp / costTime / status / operTime}），
+     * 目的只有一个：<b>不让前端跟着改</b>。
+     *
+     * <p>判断依据是"谁承担变更成本"：列名变更是<b>合并的内部代价</b>，
+     * 让前端为此改一遍所有日志页面，属于把内部重构的账算到使用方头上。
+     * 代价是本类多一层映射 —— 这是值得的，而且这层映射本来就存在。
      */
     private OperLogVO toOperVO(SysOperLog src) {
         OperLogVO vo = new OperLogVO();
         vo.setId(src.getId());
         vo.setModule(src.getModule());
-        vo.setOperType(src.getOperType());
-        OperType type = OperType.ofNullable(src.getOperType());
+        // action → operType
+        vo.setOperType(src.getAction());
+        OperType type = OperType.ofNullable(src.getAction());
         vo.setOperTypeDesc(type == null ? null : type.getDescription());
         vo.setOperDesc(src.getOperDesc());
         vo.setRequestMethod(src.getRequestMethod());
-        vo.setRequestUrl(src.getRequestUrl());
-        vo.setRequestParam(truncate(src.getRequestParam(), PARAM_TRUNCATE));
+        // request_uri → requestUrl
+        vo.setRequestUrl(src.getRequestUri());
+        // req_param → requestParam
+        vo.setRequestParam(truncate(src.getReqParam(), PARAM_TRUNCATE));
         vo.setResponseResult(truncate(src.getResponseResult(), PARAM_TRUNCATE));
-        vo.setOperId(src.getOperId());
-        vo.setOperName(src.getOperName());
-        vo.setOperIp(src.getOperIp());
-        vo.setCostTime(src.getCostTime());
-        vo.setStatus(src.getStatus());
-        vo.setStatusDesc(operStatusDesc(src.getStatus()));
+        // user_id / user_name / client_ip → operId / operName / operIp
+        vo.setOperId(src.getUserId());
+        vo.setOperName(src.getUserName());
+        vo.setOperIp(src.getClientIp());
+        // cost_ms → costTime
+        vo.setCostTime(src.getCostMs());
+        // result_status → status（取值不变：1 成功 / 0 失败）
+        vo.setStatus(src.getResultStatus());
+        vo.setStatusDesc(operStatusDesc(src.getResultStatus()));
         vo.setErrorMsg(src.getErrorMsg());
-        vo.setOperTime(src.getOperTime());
+        // create_time → operTime（合并后该列就是操作发生时间）
+        vo.setOperTime(src.getCreateTime());
+
+        // ---- 审计域新增字段（D 使用，A 侧只透出采集时的值）----
+        vo.setTraceId(src.getTraceId());
+        vo.setLogState(src.getLogState());
+        vo.setLogStateDesc(LogStateEnum.descOf(src.getLogState()));
+        vo.setRuleCode(src.getRuleCode());
+        vo.setAlertLevel(src.getAlertLevel());
+        vo.setAuditorId(src.getAuditorId());
         return vo;
     }
 

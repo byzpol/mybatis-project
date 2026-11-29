@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysRoleMapper 的 SQL 映射。
+-->
+<mapper namespace="com.lab.cms.mapper.SysRoleMapper">
+
+    <!-- 登录时取用户的角色（含 data_scope，用来算生效的数据范围） -->
+    <select id="selectRolesByUserId" resultType="com.lab.cms.entity.SysRole">
+        SELECT r.id, r.role_code, r.role_name, r.description, r.data_scope, r.sort, r.status
+        FROM sys_user_role ur
+                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0
+        WHERE ur.user_id = #{userId}
+          AND ur.deleted = 0
+        ORDER BY r.sort ASC
+    </select>
+
+    <!--
+        角色分页。
+        统计列用相关子查询（而不是 LEFT JOIN + GROUP BY）：
+        GROUP BY 与分页插件的 count 改写叠加时容易算错总数，
+        子查询写法既正确又不影响分页。
+    -->
+    <select id="selectRolePage" resultType="com.lab.cms.vo.RoleVO">
+        SELECT r.id,
+               r.role_code   AS roleCode,
+               r.role_name   AS roleName,
+               r.description,
+               r.data_scope  AS dataScope,
+               r.sort,
+               r.status,
+               r.create_time AS createTime,
+               (SELECT COUNT(*) FROM sys_user_role ur
+                WHERE ur.role_id = r.id AND ur.deleted = 0) AS userCount,
+               (SELECT COUNT(*) FROM sys_role_permission rp
+                WHERE rp.role_id = r.id AND rp.deleted = 0) AS permissionCount
+        FROM sys_role r
+        <where>
+            r.deleted = 0
+            <if test="q.roleName != null and q.roleName != ''">
+                AND r.role_name LIKE CONCAT('%', #{q.roleName}, '%')
+            </if>
+            <if test="q.roleCode != null and q.roleCode != ''">
+                AND r.role_code LIKE CONCAT('%', #{q.roleCode}, '%')
+            </if>
+            <if test="q.status != null">
+                AND r.status = #{q.status}
+            </if>
+        </where>
+        <!-- 不写 ORDER BY：排序由 PageQuery.toMpPage() 统一控制，避免与分页插件重复追加 -->
+    </select>
+
+    <!-- 用户所有角色中最宽的数据范围：MIN(data_scope) 即"范围最大"（数值越小范围越宽） -->
+    <select id="selectMinDataScopeByUserId" resultType="java.lang.Integer">
+        SELECT MIN(r.data_scope)
+        FROM sys_user_role ur
+                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1
+        WHERE ur.user_id = #{userId}
+          AND ur.deleted = 0
+    </select>
+
+</mapper>

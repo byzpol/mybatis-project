@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysLoginLogMapper 的 SQL 映射。
+
+    ⚠️ 本表是"只追加"的审计表：没有 deleted、没有 update_by，
+    所以这里不需要（也不应该）写 deleted = 0 —— 登录历史不该被逻辑删除。
+-->
+<mapper namespace="com.lab.cms.mapper.SysLoginLogMapper">
+
+    <select id="selectLoginLogPage" resultType="com.lab.cms.entity.SysLoginLog">
+        SELECT id, username, user_id, ip, user_agent, login_status, message, login_time
+        FROM sys_login_log
+        <where>
+            <if test="username != null and username != ''">
+                AND username LIKE CONCAT(#{username}, '%')
+            </if>
+            <if test="loginStatus != null">
+                AND login_status = #{loginStatus}
+            </if>
+            <if test="beginTime != null">
+                AND login_time &gt;= #{beginTime}
+            </if>
+            <if test="endTime != null">
+                AND login_time &lt; #{endTime}
+            </if>
+        </where>
+        ORDER BY id DESC
+    </select>
+
+    <select id="countRecentFailures" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_login_log
+        WHERE username = #{username}
+          AND login_status = 2
+          AND login_time &gt;= #{since}
+    </select>
+
+    <select id="selectRecent" resultType="com.lab.cms.entity.SysLoginLog">
+        SELECT id, username, user_id, ip, user_agent, login_status, message, login_time
+        FROM sys_login_log
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

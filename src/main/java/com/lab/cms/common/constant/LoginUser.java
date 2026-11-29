@@ -49,6 +49,26 @@ public class LoginUser implements Serializable {
     private String avatar;
 
     /**
+     * 所属部门ID。
+     * <p>业务域三新增：数据权限「本部门 / 本部门及以下」的判定依据。
+     * 登录时一次性写入 Session，避免每次鉴权再查一次 sys_user。
+     */
+    private Long deptId;
+
+    /**
+     * 部门名称（展示用，前端顶部"当前部门"）。
+     */
+    private String deptName;
+
+    /**
+     * 生效的数据范围：1=全部 2=自定义 3=本部门 4=本部门及以下 5=仅本人。
+     * <p>取该用户所有角色中<b>范围最宽</b>（数值最小）的那一个，
+     * 由 {@code AuthServiceImpl} 在登录时算好放进 Session；
+     * {@code DataScopeAspect} 直接读这里，不再每次请求查角色表。
+     */
+    private Integer dataScope;
+
+    /**
      * 角色码集合，如 {@code ["ROLE_AUTHOR"]}。
      * <p>用 Set 而不是 List：
      * <ul>

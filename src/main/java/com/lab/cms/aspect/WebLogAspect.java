@@ -3,6 +3,8 @@ package com.lab.cms.aspect;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lab.cms.annotation.OperLog;
 import com.lab.cms.common.constant.LoginUser;
+import com.lab.cms.common.enums.LogStateEnum;
+import com.lab.cms.common.result.Result;
 import com.lab.cms.config.CurrentUserArgumentResolver;
 import com.lab.cms.entity.SysOperLog;
 import com.lab.cms.mapper.SysOperLogMapper;
@@ -143,7 +145,7 @@ public class WebLogAspect {
             try {
                 long costMs = System.currentTimeMillis() - startTime;
                 doRecord(joinPoint, annotation, className, methodName,
-                        costMs, businessException);
+                        costMs, businessException, result);
             } catch (Exception logEx) {
                 log.warn("操作日志记录失败（不影响业务） | {}#{}", className, methodName, logEx);
             }
@@ -160,7 +162,7 @@ public class WebLogAspect {
      */
     private void doRecord(ProceedingJoinPoint joinPoint, OperLog annotation,
                           String className, String methodName,
-                          long costMs, Throwable businessException) {
+                          long costMs, Throwable businessException, Object result) {
 
         // ---- 操作人 ----
         LoginUser user = CurrentUserArgumentResolver.getCurrentUser();
@@ -169,9 +171,8 @@ public class WebLogAspect {
 
         // ---- 请求信息 ----
         String requestMethod = "-";
-        String requestUrl = "-";
+        String requestUri = "-";
         String clientIp = "-";
-        String userAgent = "-";
         ServletRequestAttributes attributes =
                 (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         if (attributes != null) {
@@ -180,16 +181,28 @@ public class WebLogAspect {
             // ⚠️ 用 getRequestURI() 而不是 getRequestURL()：
             //    URL 含协议与主机（http://localhost:8080/api/...），
             //    URI 只含路径（/api/...），入库更短更稳定（换域名不影响日志）
-            requestUrl = request.getRequestURI();
+            requestUri = request.getRequestURI();
             clientIp = CurrentUserArgumentResolver.getClientIp();
-            String ua = request.getHeader("User-Agent");
-            userAgent = ua == null ? "-" : (ua.length() > 500 ? ua.substring(0, 500) : ua);
         }
 
         // ---- 结果状态 ----
-        int status = businessException == null ? 1 : 0;
+        // ⚠️ 口径固定为 1 成功 / 0 失败，与 sys_login_log 的 1/2 不同，不要混用
+        int resultStatus = businessException == null ? 1 : 0;
         String resultDesc = businessException == null ? "SUCCESS" : "FAIL";
         String errorMsg = businessException == null ? null : truncate(businessException.getMessage(), 1000);
+
+        // ---- 返回码：从统一返回体里取 ----
+        // 只有成功返回时才拿得到；失败时异常已被 GlobalExceptionHandler 处理成 Result，
+        // 但这里拿到的是抛出的异常本身，所以取不到码 → 用 500 占位
+        Integer respCode = null;
+        if (result instanceof Result) {
+            respCode = ((Result<?>) result).getCode();
+        } else if (businessException != null) {
+            respCode = 500;
+        }
+
+        // ---- 链路 ID ----
+        String traceId = buildTraceId(requestUri);
 
         // ---- 入参（按注解开关决定是否记录）----
         String params = annotation.saveParams()
@@ -199,14 +212,14 @@ public class WebLogAspect {
         // ---- ① 写 logback 文件 ----
         // 成功用 INFO（业务动作），失败用 WARN（预期内的业务失败，不用 ERROR 污染错误日志）
         if (businessException == null) {
-            log.info("操作日志 | 操作人={}({}) | 模块={} | 类型={} | 描述={} | {} {} | IP={} | 耗时={}ms | 结果={} | 参数={}",
+            log.info("操作日志 | 操作人={}({}) | 模块={} | 类型={} | 描述={} | {} {} | IP={} | 耗时={}ms | 结果={} | trace={} | 参数={}",
                     operatorName, operatorId, annotation.module(), annotation.type().name(),
-                    annotation.desc(), requestMethod, requestUrl, clientIp, costMs, resultDesc, params);
+                    annotation.desc(), requestMethod, requestUri, clientIp, costMs, resultDesc, traceId, params);
         } else {
-            log.warn("操作日志 | 操作人={}({}) | 模块={} | 类型={} | 描述={} | {} {} | IP={} | 耗时={}ms | 结果={} | 错误={} | 参数={}",
+            log.warn("操作日志 | 操作人={}({}) | 模块={} | 类型={} | 描述={} | {} {} | IP={} | 耗时={}ms | 结果={} | 错误={} | trace={} | 参数={}",
                     operatorName, operatorId, annotation.module(), annotation.type().name(),
-                    annotation.desc(), requestMethod, requestUrl, clientIp, costMs,
-                    resultDesc, errorMsg, params);
+                    annotation.desc(), requestMethod, requestUri, clientIp, costMs,
+                    resultDesc, errorMsg, traceId, params);
         }
 
         // ---- ② 写 sys_oper_log 表 ----
@@ -214,30 +227,57 @@ public class WebLogAspect {
         //    也不应冒泡到外层（虽然外层也吞了，但这里更细粒度地标明"是写表失败"）
         try {
             SysOperLog entity = new SysOperLog();
+            entity.setUserId(operatorId);
+            entity.setUserName(truncate(operatorName, 50));
             entity.setModule(truncate(annotation.module(), 50));
-            entity.setOperType(annotation.type().name());
+            // ⚠️ 列名从 oper_type 改成 action，语义不变：存 OperType 枚举名
+            entity.setAction(annotation.type().name());
             entity.setOperDesc(truncate(annotation.desc(), 200));
             entity.setRequestMethod(truncate(requestMethod, 10));
-            entity.setRequestUrl(truncate(requestUrl, 255));
-            entity.setRequestParam(params);
-            entity.setOperId(operatorId);
-            entity.setOperName(truncate(operatorName, 50));
-            entity.setOperIp(truncate(clientIp, 50));
-            entity.setCostTime(costMs);
-            entity.setStatus(status);
+            entity.setRequestUri(truncate(requestUri, 255));
+            entity.setReqParam(params);
+            entity.setRespCode(respCode);
+            entity.setResultStatus(resultStatus);
             entity.setErrorMsg(errorMsg);
-            entity.setOperTime(LocalDateTime.now());
+            entity.setCostMs(costMs);
+            entity.setClientIp(truncate(clientIp, 64));
+            entity.setTraceId(traceId);
+            // ⚠️ 固定写 0（已采集）：1→4 的流转属于 D 的审计域。
+            //    绝不能写 null —— 那会让「WHERE log_state = 0」这类查询漏掉刚采集的日志。
+            entity.setLogState(LogStateEnum.COLLECTED.getCode());
             // createBy / createTime / updateBy / updateTime 由 AuditMetaObjectHandler 自动填充
+            // ⚠️ create_time 现在就是"操作发生时间"，不再单独写 oper_time（该列已删除）
 
             sysOperLogMapper.insert(entity);
         } catch (Exception e) {
             // 写表失败只记 WARN，不影响任何东西。
             // ⚠️ 必须打完整堆栈（log.warn(msg, e) 而不是只拼 e.getMessage()）：
-            //    Spring 的 DataAccessException 经翻译后 getMessage() 常常是空串
-            //    （如 DataIntegrityViolationException：真正的原因藏在 cause 里），
+            //    Spring 的 DataAccessException 经翻译后 getMessage() 常常是空串，
             //    只打 message 会得到 "原因=" 这样的空信息，等于没打日志。
             log.warn("操作日志写库失败（已保留文件日志） | {}#{}", className, methodName, e);
         }
+    }
+
+    /**
+     * 生成链路 ID，用于"5 秒内相同 {@code trace_id + uri} 视为重复提交"的去重。
+     *
+     * <p>规则：{@code 5 秒窗口号 + "-" + 请求路径的 hash}。
+     * <ul>
+     *   <li><b>不引入 UUID</b>：UUID 每次不同，就失去了"同一窗口内可比较"的意义；
+     *       去重要求的是<b>相同窗口内的相同请求得到相同 ID</b>。</li>
+     *   <li><b>不用 Redis 生成全局 traceId</b>：那会给每次请求增加一次网络往返，
+     *       而 A 侧并不消费这个 ID（去重是 D 的职责），不值得为它加依赖。</li>
+     * </ul>
+     *
+     * <p>⚠️ 已知局限：这个 ID <b>不包含用户维度</b>。两个不同用户在同一个 5 秒窗口
+     * 请求同一路径，会得到相同的 trace_id —— 对"防重复提交"是符合预期的
+     * （D 的去重条件是 {@code trace_id + uri}，不含 userId），
+     * 但如果将来要按用户去重，必须把 userId 并进来。
+     */
+    private String buildTraceId(String requestUri) {
+        long window = System.currentTimeMillis() / 5000L;
+        int uriHash = (requestUri == null) ? 0 : requestUri.hashCode();
+        return Long.toHexString(window) + "-" + Integer.toHexString(uriHash);
     }
 
     /**

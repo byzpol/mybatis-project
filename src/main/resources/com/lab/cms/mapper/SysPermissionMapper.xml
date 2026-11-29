@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysPermissionMapper 的 SQL 映射。
+-->
+<mapper namespace="com.lab.cms.mapper.SysPermissionMapper">
+
+    <!-- 某角色已授权的权限点（授权面板回填） -->
+    <select id="selectByRoleId" resultType="com.lab.cms.entity.SysPermission">
+        SELECT p.id, p.permission_code, p.permission_name, p.perm_type, p.parent_id,
+               p.path, p.http_method, p.icon, p.sort, p.status
+        FROM sys_role_permission rp
+                 INNER JOIN sys_permission p ON p.id = rp.permission_id AND p.deleted = 0
+        WHERE rp.role_id = #{roleId}
+          AND rp.deleted = 0
+        ORDER BY p.sort ASC, p.id ASC
+    </select>
+
+    <!-- 某角色的权限码集合（逗号分隔，用于变更前后对比与日志） -->
+    <select id="selectCodesByRoleId" resultType="java.lang.String">
+        SELECT GROUP_CONCAT(DISTINCT p.permission_code)
+        FROM sys_role_permission rp
+                 INNER JOIN sys_permission p ON p.id = rp.permission_id AND p.deleted = 0
+        WHERE rp.role_id = #{roleId}
+          AND rp.deleted = 0
+    </select>
+
+    <!-- 某用户可见的菜单（perm_type=1，且通过角色获得了该菜单权限） -->
+    <select id="selectMenusByUserId" resultType="com.lab.cms.entity.SysPermission">
+        SELECT DISTINCT p.id, p.permission_code, p.permission_name, p.perm_type, p.parent_id,
+                        p.path, p.icon, p.sort, p.status
+        FROM sys_user_role ur
+                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1
+                 INNER JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+                 INNER JOIN sys_permission p ON p.id = rp.permission_id
+                    AND p.deleted = 0 AND p.status = 1 AND p.perm_type = 1
+        WHERE ur.user_id = #{userId}
+          AND ur.deleted = 0
+        ORDER BY p.sort ASC, p.id ASC
+    </select>
+
+    <!-- 子权限数量（删除前校验） -->
+    <select id="countByParentId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_permission
+        WHERE parent_id = #{parentId}
+          AND deleted = 0
+    </select>
+
+</mapper>

@@ -3,6 +3,7 @@ package com.lab.cms.vo;
 import lombok.Data;
 
 import java.io.Serializable;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -10,13 +11,20 @@ import java.util.List;
  * 统计报表概览出参（实时计算，不落库）。
  *
  * <h3>本 VO 与 {@code sys_report} 表的关系</h3>
- * <p>本 VO 是"<b>现在算一次给你看</b>"的实时结果；{@code sys_report} 是
- * "把某次结果<b>存下来</b>"的快照（见 {@code ReportServiceImpl#saveSnapshot}）。
- * 两者内容同构，所以快照就是把本 VO 序列化成 JSON 存进 {@code result_json}。
+ * <p>⚠️ 合并后两者<b>不再同构</b>，别再把本 VO 当成"要写进表里的那一行"。
+ * <ul>
+ *   <li>本 VO 是"<b>现在算一次给你看</b>"：一份嵌套的对象图
+ *       （总数 + 两个分布数组），适合前端直接渲染一个看板。</li>
+ *   <li>{@code sys_report} 是"<b>按天存下来的扁平指标</b>"：
+ *       一行一个数字，靠 {@code metric_code} 区分。</li>
+ * </ul>
+ * <p>合并前本 VO 会被序列化成 JSON 存进 {@code result_json}，
+ * 所以"同构"是当时的正确设计；那一列已经不存在了，
+ * 现在的对应关系是 {@code ReportServiceImpl#recalculate} 里的九个指标码，
+ * 而不是本 VO 的字段名。
  *
- * <p>为什么同构还要分两步：报表的价值在读历史 ——
- * "上周的发布量是多少"必须查快照，实时算出来的是"此刻"。
- * {@code stat_period} 那一列就是给快照标注"这是哪个周期"的。
+ * <p>为什么还要两套：报表的价值在读历史 —— "上周的发布量是多少"必须查指标，
+ * 实时算出来的永远是"此刻"。指标按 {@code stat_date} 分日，天然是一条时间序列。
  *
  * <h3>⚠️ {@link #articleStatusDistribution} 里会包含"计数为 0 的状态"吗</h3>
  * <p><b>不会</b>。SQL 是 {@code GROUP BY status}，没有文章的状态不会出现。
@@ -48,8 +56,14 @@ public class ReportOverviewVO implements Serializable {
     /** 已建立的文章-标签关联数（即"打标动作"的总和）。 */
     private Long articleTagTotal;
 
-    /** 统计周期描述，如 {@code 2026-11}（快照落库时写进 {@code stat_period}）。 */
+    /**
+     * 统计粒度：固定 {@code day}。
+     * <p>⚠️ 与 {@code sys_report.stat_period} 同一口径 —— 是"粒度"，不是"2026-11"这种月份文本。
+     */
     private String statPeriod;
+
+    /** 统计日期（概览对应的那一天）。 */
+    private LocalDate statDate;
 
     /** 本次统计生成时刻。 */
     private LocalDateTime generatedAt;

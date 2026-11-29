@@ -62,12 +62,15 @@ public class TrunkSelfTestServiceImpl implements TrunkSelfTestService {
         // ==================== 1. 插入：验证审计字段自动填充 ====================
         SysOperLog record = new SysOperLog();
         record.setModule("主干自测");
-        record.setOperType("OTHER");
+        // ⚠️ 属性名按合并后的口径：action / requestUri / resultStatus，不再有 operTime
+        record.setAction("OTHER");
         record.setOperDesc(TEST_TAG + " 审计填充与逻辑删除往返验证");
         record.setRequestMethod("POST");
-        record.setRequestUrl("/api/v1/health/db-roundtrip");
-        record.setStatus(1);
-        record.setOperTime(LocalDateTime.now());
+        record.setRequestUri("/api/v1/health/db-roundtrip");
+        record.setResultStatus(1);
+        // ⚠️ 该表 request_uri / module 都是 NOT NULL，module 已设，request_uri 已设
+        // ⚠️ log_state 也是 NOT NULL DEFAULT 0，数据库会填；这里显式写便于断言
+        record.setLogState(com.lab.cms.common.enums.LogStateEnum.COLLECTED.getCode());
         // ⚠️ 这里刻意**不设置** createBy/createTime/updateBy/updateTime/deleted 中的任何一个。
         //
         // ⚠️⚠️ 判断填充是否生效，**要看 createBy / updateBy，不能只看 createTime / updateTime**：

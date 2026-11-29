@@ -66,6 +66,18 @@ public class TagServiceImpl extends BaseServiceImpl<CmsTagMapper, CmsTag> implem
      */
     private static final int MAX_TAGS_PER_ARTICLE = 20;
 
+    /**
+     * 标签状态：<b>1 启用 / 0 停用</b>（2 态，与 {@code cms_tag.status} 一致）。
+     *
+     * <p>⚠️ 不要和分类的 5 态混：{@code cms_category.status} 是
+     * 0 草稿 / 1 待审批 / 2 已启用 / 3 已驳回 / 4 已停用。
+     * 两个域都叫 {@code status}，但取值域完全不同 —— 分类的"1"是待审批，
+     * 标签的"1"是启用。混用会让"停用标签"变成"提交审批"，不报错，只是行为错。
+     */
+    private static final int STATUS_ENABLED = 1;
+
+    private static final int STATUS_DISABLED = 0;
+
     /** 标签列表允许排序的列（数据库列名）。 */
     private static final String[] LIST_SORTABLE_COLUMNS = {
             "use_count", "tag_name", "create_time", "update_time", "id"
@@ -167,6 +179,56 @@ public class TagServiceImpl extends BaseServiceImpl<CmsTagMapper, CmsTag> implem
             throw new BusinessException(ErrorCode.TAG_NOT_FOUND);
         }
         log.info("编辑标签 | id={} | name={} | 操作人={}", id, name, operatorId);
+    }
+
+    /**
+     * 启用 / 停用标签。
+     *
+     * <p>来源：B 的 {@code TagService#changeStatus} + {@code PUT /api/tag/status}，
+     * 阶段 3-F 并入。
+     *
+     * <h3>⚠️ 标签<b>不走审批</b>，而分类走 —— 这不是遗漏</h3>
+     * <p>分类变更影响整棵树的层级与所有引用它的文章导航；标签是一个扁平的名字集合，
+     * 停用只影响"还能不能被打上"，已打的关系原样保留。为它建审批流的成本
+     * 远大于它能防住的风险。
+     * <p>库里也没有对应表：21 张表里只有 {@code cms_category_audit_log}，
+     * 没有 {@code cms_tag_audit_log}。这一点在总纲的权威归属里就定死了。
+     *
+     * <h3>⚠️ 停用不摘除已有绑定</h3>
+     * <p>停用后：新文章不能再打这个标签（{@code requireTagsUsable} 会拦），
+     * 已经打上的文章仍然显示它。自动摘除是"用户没做的数据变更"，不做。
+     *
+     * <p>⚠️ 幂等：对已是目标状态的标签再调一次，<b>直接返回成功、不写库</b>
+     * （B 的版本会执行一次无意义的 UPDATE 并刷新 {@code update_time}，
+     * 让"最后修改时间"变成一次什么都没改的点击）。
+     *
+     * @param status {@code 0} 停用 / {@code 1} 启用，其它值 400
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void changeStatus(Long id, Integer status, Long operatorId) {
+        requireOperator(operatorId);
+        CmsTag tag = requireTag(id);
+
+        if (status == null || (status != STATUS_ENABLED && status != STATUS_DISABLED)) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR,
+                    "标签状态只接受 0（停用）或 1（启用），当前传入：" + status);
+        }
+        if (status.equals(tag.getStatus())) {
+            log.debug("标签状态未变化，跳过写库 | id={} | status={}", id, status);
+            return;
+        }
+
+        int rows = baseMapper.update(null, Wrappers.<CmsTag>lambdaUpdate()
+                .set(CmsTag::getStatus, status)
+                .set(CmsTag::getUpdateBy, operatorId)
+                .set(CmsTag::getUpdateTime, LocalDateTime.now())
+                .eq(CmsTag::getId, id));
+        if (rows == 0) {
+            throw new BusinessException(ErrorCode.TAG_NOT_FOUND);
+        }
+        log.info("标签状态变更 | id={} | name={} | {} → {} | 操作人={}",
+                id, tag.getTagName(), statusDesc(tag.getStatus()), statusDesc(status), operatorId);
     }
 
     /**

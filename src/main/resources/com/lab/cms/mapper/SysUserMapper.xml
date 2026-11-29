@@ -2,63 +2,19 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <!--
-    SysUserMapper 的 XML 映射文件。
+    SysUserMapper 的 SQL 映射。
 
-    ⚠️ 路径必须与接口包名一致：
-      接口 com.lab.cms.mapper.SysUserMapper
-      XML  src/main/resources/com/lab/cms/mapper/SysUserMapper.xml
-      （MybatisConfig 里的扫描路径是 classpath*:com/lab/cms/mapper/*.xml）
-
-    ⚠️ 手写 SQL 必须自己加 deleted = 0！
-      MP 的 @TableLogic 只对 MP 自动生成的 SQL 生效（selectById / selectPage 等）。
-      XML 里的 SQL 是原样执行的 —— 不加 deleted = 0 会查出已删除的数据。
-      这是 MP 逻辑删除最容易踩的坑。
+    ⚠️ 两条铁律（本文件每个 SELECT 都遵守）
+     1. 手写 SQL 必须自己写 deleted = 0。MP 的 @TableLogic 只改它自己生成的 SQL。
+     2. 数据权限条件只能由后端拼：deptIds / selfOnly 由 DataScopeAspect 解析后传入，
+        前端传的任何"部门参数"都只是普通筛选条件（q.deptId），不会突破数据范围。
 -->
 <mapper namespace="com.lab.cms.mapper.SysUserMapper">
 
-    <!--
-        查询用户及其角色码集合与权限码集合。
-
-        为什么用 GROUP_CONCAT：
-          一个用户可能有多个角色、每个角色有多个权限。
-          用 JOIN + GROUP_CONCAT 一次查出"角色码用逗号拼成的字符串"，
-          比"先查角色列表、再逐个查权限"（N+1 查询）效率高得多。
-
-        为什么用 DISTINCT：
-          多个角色可能有重叠的权限（如主编和编辑都有 article:view），
-          不去重会出现重复权限码。
-
-        ⚠️ 用 IFNULL 兜底：
-          LEFT JOIN 在"用户没有任何角色"时，GROUP_CONCAT 返回 NULL，
-          而权限查询若要基于角色做 JOIN，会因为角色为空而查不到。
-          这里用子查询写法，避免这个问题。
-    -->
-    <resultMap id="LoginUserResultMap" type="com.lab.cms.entity.SysUser">
-        <id property="id" column="id"/>
-        <result property="username" column="username"/>
-        <result property="password" column="password"/>
-        <result property="nickname" column="nickname"/>
-        <result property="phone" column="phone"/>
-        <result property="email" column="email"/>
-        <result property="avatar" column="avatar"/>
-        <result property="status" column="status"/>
-        <result property="lastLoginTime" column="last_login_time"/>
-    </resultMap>
-
-    <!--
-        按用户名查用户（含密码哈希，供登录比对）。
-        ⚠️ 必须显式加 deleted = 0。
-    -->
-    <select id="selectByUsername" resultMap="LoginUserResultMap">
-        SELECT id,
-               username,
-               password,
-               nickname,
-               phone,
-               email,
-               avatar,
-               status,
-               last_login_time
+    <!-- 登录用：按用户名查（含密码哈希） -->
+    <select id="selectByUsername" resultType="com.lab.cms.entity.SysUser">
+        SELECT id, username, password, nickname, phone, email, avatar,
+               dept_id, status, last_login_time
         FROM sys_user
         WHERE username = #{username}
           AND deleted = 0
@@ -66,29 +22,144 @@
     </select>
 
     <!--
-        查用户的角色码集合，返回以逗号分隔的字符串（如 "ROLE_AUTHOR"）。
-        Service 层再 split 成 Set。
+        登录用：角色码列表。
+        ⚠️ 这里刻意不用 GROUP_CONCAT：group_concat_max_len 默认 1024，
+        权限码一多就被静默截断（实测 66 个权限码正好卡在 1024 边界，丢了 3 个）。
+        改为返回多行，由 Java 侧聚合成 Set。
     -->
     <select id="selectRoleCodesByUserId" resultType="java.lang.String">
-        SELECT GROUP_CONCAT(DISTINCT r.role_code)
+        SELECT DISTINCT r.role_code
         FROM sys_user_role ur
-                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0
+                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1
+        WHERE ur.user_id = #{userId}
+          AND ur.deleted = 0
+    </select>
+
+    <!-- 登录/鉴权用：权限码列表（user → user_role → role_permission → permission 三跳） -->
+    <select id="selectPermissionCodesByUserId" resultType="java.lang.String">
+        SELECT DISTINCT p.permission_code
+        FROM sys_user_role ur
+                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1
+                 INNER JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+                 INNER JOIN sys_permission p ON p.id = rp.permission_id AND p.deleted = 0 AND p.status = 1
         WHERE ur.user_id = #{userId}
           AND ur.deleted = 0
     </select>
 
     <!--
-        查用户的权限码集合，返回以逗号分隔的字符串
-        （如 "article:create,article:submit,article:view"）。
-        Service 层再 split 成 Set。
+        用户分页：sys_user LEFT JOIN sys_dept 带出部门名。
+        数据权限三档在这里落地：
+          · selfOnly=true          → 只按 id 过滤（仅本人）
+          · deptIds 非空           → dept_id IN (...)（本部门 / 本部门及以下）
+          · 两者都没给（全部数据） → 不加任何范围条件
     -->
-    <select id="selectPermissionCodesByUserId" resultType="java.lang.String">
-        SELECT GROUP_CONCAT(DISTINCT p.permission_code)
+    <!--
+        用户列表的公共 WHERE（分页与导出共用一套条件，避免"页面上筛出来的"和"导出出来的"不一致）。
+        参数名必须与两个方法的 @Param 一致：q / deptIds / selfOnly / selfUserId。
+    -->
+    <sql id="userWhere">
+        u.deleted = 0
+        <if test="q.username != null and q.username != ''">
+            AND u.username LIKE CONCAT('%', #{q.username}, '%')
+        </if>
+        <if test="q.nickname != null and q.nickname != ''">
+            AND u.nickname LIKE CONCAT('%', #{q.nickname}, '%')
+        </if>
+        <if test="q.phone != null and q.phone != ''">
+            AND u.phone LIKE CONCAT('%', #{q.phone}, '%')
+        </if>
+        <if test="q.status != null">
+            AND u.status = #{q.status}
+        </if>
+        <!-- 前端选的部门筛选：按该部门整棵子树过滤 -->
+        <if test="q.deptId != null">
+            AND u.dept_id IN (
+                SELECT sd.id FROM sys_dept sd
+                WHERE sd.deleted = 0
+                  AND (sd.id = #{q.deptId} OR FIND_IN_SET(#{q.deptId}, sd.ancestors))
+            )
+        </if>
+        <!-- 前端选的角色筛选 -->
+        <if test="q.roleId != null">
+            AND EXISTS (
+                SELECT 1 FROM sys_user_role sur
+                WHERE sur.user_id = u.id AND sur.role_id = #{q.roleId} AND sur.deleted = 0
+            )
+        </if>
+        <!-- 数据权限：本部门 / 本部门及以下 -->
+        <if test="deptIds != null and deptIds.size() > 0">
+            AND u.dept_id IN
+            <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">
+                #{deptId}
+            </foreach>
+        </if>
+        <!-- 数据权限：仅本人 -->
+        <if test="selfOnly">
+            AND u.id = #{selfUserId}
+        </if>
+    </sql>
+
+    <select id="selectUserPage" resultType="com.lab.cms.vo.UserVO">
+        SELECT u.id,
+               u.username,
+               u.nickname,
+               u.phone,
+               u.email,
+               u.avatar,
+               u.dept_id         AS deptId,
+               d.dept_name       AS deptName,
+               u.status,
+               u.last_login_time AS lastLoginTime,
+               u.create_time     AS createTime
+        FROM sys_user u
+                 LEFT JOIN sys_dept d ON d.id = u.dept_id AND d.deleted = 0
+        <where>
+            <include refid="userWhere"/>
+        </where>
+        <!--
+            ⚠️ 这里刻意不写 ORDER BY：
+            MP 的分页插件会把 PageQuery 解析出的排序项追加到 SQL 末尾，
+            若这里再写一个，最终会变成 "ORDER BY u.id ASC ORDER BY username DESC"（语法错误）。
+            排序由 Service 里带表别名的 OrderItem 负责。
+        -->
+    </select>
+
+    <!--
+        导出用：同一套 WHERE，不分页，固定顺序 + 行数上限。
+        ⚠️ 上限在 SQL 里做（LIMIT），而不是查全表再截断 —— 后者在 10 万行时会先 OOM。
+    -->
+    <select id="selectUserExport" resultType="com.lab.cms.vo.UserVO">
+        SELECT u.id,
+               u.username,
+               u.nickname,
+               u.phone,
+               u.email,
+               u.dept_id   AS deptId,
+               d.dept_name AS deptName,
+               u.status,
+               u.last_login_time AS lastLoginTime,
+               u.create_time     AS createTime
+        FROM sys_user u
+                 LEFT JOIN sys_dept d ON d.id = u.dept_id AND d.deleted = 0
+        <where>
+            <include refid="userWhere"/>
+        </where>
+        ORDER BY u.id ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 一页用户只查一次角色名（GROUP_CONCAT 聚合到用户维度） -->
+    <select id="selectRoleNamesByUserIds" resultType="com.lab.cms.vo.UserRolePairVO">
+        SELECT ur.user_id AS userId,
+               GROUP_CONCAT(DISTINCT r.role_name ORDER BY r.sort SEPARATOR ',') AS roleNames
         FROM sys_user_role ur
-                 INNER JOIN sys_role_permission rp ON rp.role_id = ur.role_id AND rp.deleted = 0
-                 INNER JOIN sys_permission p ON p.id = rp.permission_id AND p.deleted = 0
-        WHERE ur.user_id = #{userId}
-          AND ur.deleted = 0
+                 INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0
+        WHERE ur.deleted = 0
+          AND ur.user_id IN
+        <foreach collection="userIds" item="uid" open="(" separator="," close=")">
+            #{uid}
+        </foreach>
+        GROUP BY ur.user_id
     </select>
 
 </mapper>

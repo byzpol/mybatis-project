@@ -2,98 +2,63 @@ package com.lab.cms.config;
 
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.EnableAspectJAutoProxy;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.PropertySource;
-import org.springframework.context.annotation.EnableAspectJAutoProxy;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 /**
- * Spring 根容器配置类。
+ * Spring 根容器配置（业务层 / 持久层 / 切面 / 数据源 / 事务）。
  *
- * <p>职责：装配 Service、Mapper、数据源、事务、AOP 切面 —— 即"非 Web 层"的全部 Bean。
- * <p>Web 层（@Controller）由 {@link SpringMvcConfig} 所在的子容器负责，
- * 两者通过 {@link ServletContainersInitConfig} 建立父子关系。
+ * <h3>双容器结构（与团队主工程一致）</h3>
+ * <pre>
+ *   根容器（本类）        ：Service / Mapper / 事务 / 数据源 / @Aspect
+ *   子容器（SpringMvcConfig）：@Controller / 消息转换器 / 拦截器
+ * </pre>
+ * <p>子容器能看到父容器的 Bean，父容器看不到子容器 ——
+ * 「Web 层可依赖业务层、业务层不可反向依赖 Web 层」这条分层纪律由容器结构强制保证。
  *
- * <h3>为什么要把 @Controller 排除掉</h3>
- * <p>若根容器也扫描 @Controller，同一个 Controller 会在父容器和子容器中各创建一份实例。
- * 子容器（DispatcherServlet）优先使用自己容器里的那份，父容器那份成为"死对象"，
- * 但它仍会参与 AOP 代理创建，导致：请求进入时生效的切面与注入的依赖可能来自两个不同实例。
- * 典型症状是 @Transactional 在 Controller 上"看起来没生效"、或注入的字段为 null。
- * 因此必须显式排除，让 Controller 只在 SpringMVC 子容器中注册。
+ * <h3>⚠️ 为什么排除 @Controller 与 @EnableWebMvc</h3>
+ * <p>若根容器也扫 {@code @Controller}，同一个 Controller 会在父子容器各建一份实例：
+ * 实际生效的是子容器那份，父容器那份成为"死对象"，但它仍参与 AOP 代理创建 ——
+ * 症状是"切面看起来没生效"或"注入的依赖为 null"，极难定位。
  *
- * <h3>为什么需要 @EnableAspectJAutoProxy</h3>
- * <p>本项目的 {@code PermissionAspect}（垂直越权校验）与 {@code WebLogAspect}（操作日志）
- * 都是基于 AspectJ 注解的切面。虽然 spring-aop 提供了自动代理基础设施，但基于注解的切面
- * 需要一个显式的开关来注册 AnnotationAwareAspectJAutoProxyCreator。
- * 不写这行注解，切面就是一个"普通的、不会被织入的 Bean"，业务代码照常跑但切面从不执行
- * —— 属于静默失效，最容易被忽略的一类 bug。
+ * <h3>⚠️ 为什么 @EnableAspectJAutoProxy 两处都要写</h3>
+ * <p>自动代理创建器是<b>容器级</b>的：根容器开的 AOP 管不到子容器里的 Controller。
+ * 因此这里开一次（服务于 Service 上的 {@code @DataScope}），
+ * {@link SpringMvcConfig} 再开一次（服务于 Controller 上的 {@code @RequirePermission}、
+ * {@code @OperLog}）。少写任何一处都会导致对应注解"静默失效"。
  *
- * <p>注意：{@code proxyTargetClass} 保持默认（false），即优先用 JDK 动态代理（基于接口）。
- * 本项目 Service 全部是"接口 + 实现类"结构，天然满足 JDK 代理要求，
- * 且 JDK 代理语义更清晰（注入的类型就是接口，不会意外拿到实现类）。
- * 如果将来某个类没有接口却又需要被切面拦截，Spring 会自动退化为 CGLIB，无需手工干预。
- *
- * <h3>⚠️ 本类的 @EnableAspectJAutoProxy 管不到 Controller（重要，易漏）</h3>
- * <p>{@code @EnableAspectJAutoProxy} 注册的自动代理创建器是<b>容器级</b>的，
- * 只作用于<b>本容器内</b>的 Bean。而 {@code @Controller} 已被本类排除、注册在
- * {@link SpringMvcConfig} 子容器里 —— 因此加在 Controller 方法上的
- * {@code @OperLog} / {@code @RequirePermission} <b>在本类开启 AOP 是无效的</b>。
- *
- * <p>这就是为什么 {@link SpringMvcConfig} 上<b>也</b>写了 {@code @EnableAspectJAutoProxy}
- * 并 {@code @Import} 了两个切面。两处都开是刻意的，不是重复：
- * <ul>
- *   <li>根容器（本类）：服务于未来可能加在 Service 方法上的 {@code @OperLog}（如 S13 定时发布）。</li>
- *   <li>子容器（SpringMvcConfig）：服务于加在 Controller 方法上的两个注解 —— 当前的主力场景。</li>
- * </ul>
- *
- * <p>本类排除 {@code @Aspect} 标注的类，避免同一份无状态切面在两个容器里各注册一次
- * （虽无功能危害，但会让"哪个实例在生效"变得难以判断，徒增排查成本）。
- *
- * <h3>为什么 {@code @EnableScheduling} 不在这里，而在 {@link SchedulingConfig}（S13）</h3>
- * <p>排期发布的定时任务 {@code ArticlePublishScheduler} 确实需要被调度，
- * 但"开启调度"这件事不能写在本类上 —— 因为<b>单元测试用的根容器就是本类</b>
- * （{@code @ContextConfiguration(classes = SpringConfig.class)}），
- * 本类一旦带上 {@code @EnableScheduling}，{@code mvn test} 期间后台线程就会
- * 真的开始扫描并修改数据库（种子里的排期文章、测试自己造的数据都会被改），
- * 造成"测试改了生产数据"和"断言随机失败"两种后果。
- * <p>所以调度开关被拆到 {@link SchedulingConfig}，由
- * {@link ServletContainersInitConfig}（只有真实 Web 环境才加载）显式注册。
- * 本类因此<b>必须把它排除在组件扫描之外</b>（见下面的 filter）——
- * 否则测试扫描本类时又会把它扫进来，拆分就失效了。
- * <p>详细原因与现象见 {@code SchedulingConfig} 的类注释。
+ * <h3>⚠️ 为什么切面【不】交给组件扫描，而是各自 @Import</h3>
+ * <p>踩过的坑：{@code AbstractAdvisorAutoProxyCreator} 找 Advisor 时用的是
+ * {@code BeanFactoryUtils.beanNamesForTypeIncludingAncestors}，<b>会把父容器的 Advisor 也算进来</b>。
+ * 于是同一个 {@code @Aspect} 如果在根容器被扫描到、又在子容器被 {@code @Import}，
+ * 就变成两个不同的 Bean，子容器里的 Controller 会被<b>通知两次</b>——
+ * 症状是 {@code @OperLog} 一次请求写两条 {@code sys_oper_log}
+ * （2026-11-25 真机冒烟实测抓到，两条差一条 cost_time=0）。
+ * <p>所以现在的口径是：扫描一律排除 {@code @Aspect}，每个容器只 {@code @Import} 它真正需要的切面——
+ * 根容器要 {@code @DataScope}（作用在 Service 方法上），
+ * 子容器要 {@code @RequirePermission} / {@code @OperLog} / {@code @RepeatSubmit}（作用在 Controller 方法上）。
  */
 @Configuration
-// 扫描本项目全部包，但排除 @Controller（交给 SpringMvcConfig）
 @ComponentScan(
         basePackages = "com.lab.cms",
         excludeFilters = {
-                @ComponentScan.Filter(
-                        type = FilterType.ANNOTATION,
-                        classes = Controller.class
-                ),
-                // @EnableWebMvc 标注的配置类也属于 Web 层，排除以免被根容器重复处理
-                @ComponentScan.Filter(
-                        type = FilterType.ANNOTATION,
-                        classes = EnableWebMvc.class
-                ),
-                // 切面统一由 SpringMvcConfig 导入到子容器（原因见类注释末段）
-                @ComponentScan.Filter(
-                        type = FilterType.ANNOTATION,
-                        classes = org.aspectj.lang.annotation.Aspect.class
-                ),
-                // 定时任务开关属于"运行环境配置"，只由 ServletContainersInitConfig 显式注册。
-                // ⚠️ 必须排除，否则本类在单元测试里被加载时会把 SchedulingConfig 一起扫进来，
-                //    后台调度照旧打开（原因见类注释与 SchedulingConfig 的类注释）
-                @ComponentScan.Filter(
-                        type = FilterType.ASSIGNABLE_TYPE,
-                        classes = SchedulingConfig.class
-                )
+                @ComponentScan.Filter(type = FilterType.ANNOTATION, classes = Controller.class),
+                @ComponentScan.Filter(type = FilterType.ANNOTATION, classes = EnableWebMvc.class),
+                // ⚠️ 调度开关只在真实 Web 环境由 ServletContainersInitConfig 显式注册；
+                //    若被组件扫描带进来，mvn test 期间后台线程会真的去删数据库里的到期授权。
+                @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = SchedulingConfig.class),
+                // ⚠️ 切面一律不靠扫描进根容器（理由见类注释最后一段：会双份生效，日志写两条）
+                @ComponentScan.Filter(type = FilterType.ANNOTATION,
+                        classes = org.aspectj.lang.annotation.Aspect.class)
         }
 )
 @PropertySource("classpath:db.properties")
 @EnableTransactionManagement
 @EnableAspectJAutoProxy
+@org.springframework.context.annotation.Import(com.lab.cms.aspect.DataScopeAspect.class)
 public class SpringConfig {
 }

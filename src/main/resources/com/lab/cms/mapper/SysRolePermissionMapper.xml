@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysRolePermissionMapper 的 SQL 映射（关联表：一律物理删除）。
+-->
+<mapper namespace="com.lab.cms.mapper.SysRolePermissionMapper">
+
+    <select id="selectPermissionIdsByRoleId" resultType="java.lang.Long">
+        SELECT permission_id
+        FROM sys_role_permission
+        WHERE role_id = #{roleId}
+          AND deleted = 0
+    </select>
+
+    <select id="countByPermissionId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_role_permission
+        WHERE permission_id = #{permissionId}
+          AND deleted = 0
+    </select>
+
+    <!-- 权限矩阵用：一次取全部授权关系（角色数 × 权限数 在内存里组装，不发 N+M 次查询） -->
+    <select id="selectAllRelations" resultType="com.lab.cms.entity.SysRolePermission">
+        SELECT id, role_id, permission_id
+        FROM sys_role_permission
+        WHERE deleted = 0
+    </select>
+
+    <delete id="deleteByRoleId">
+        DELETE FROM sys_role_permission WHERE role_id = #{roleId}
+    </delete>
+
+    <!-- 批量授权：一条 INSERT 插 N 行 -->
+    <insert id="insertBatch">
+        INSERT INTO sys_role_permission (role_id, permission_id, create_by, create_time, update_by, update_time, deleted)
+        VALUES
+        <foreach collection="permissionIds" item="permissionId" separator=",">
+            (#{roleId}, #{permissionId}, #{operatorId}, #{now}, #{operatorId}, #{now}, 0)
+        </foreach>
+    </insert>
+
+</mapper>

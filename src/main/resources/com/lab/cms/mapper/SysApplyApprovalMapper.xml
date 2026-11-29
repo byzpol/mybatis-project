@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysApplyApprovalMapper 的 SQL 映射。
+
+    这是本域最"重"的一组 SQL：四个 LEFT JOIN 分别带出
+    申请人昵称、目标用户昵称、目标角色名、审批人昵称。
+    如果不这样写，列表 10 条工单就要额外发 40 次查询（N+1 的典型现场）。
+-->
+<mapper namespace="com.lab.cms.mapper.SysApplyApprovalMapper">
+
+    <sql id="applyColumns">
+        a.id,
+        a.apply_no       AS applyNo,
+        a.apply_type     AS applyType,
+        a.applicant_id   AS applicantId,
+        au.nickname      AS applicantName,
+        a.target_user_id AS targetUserId,
+        tu.nickname      AS targetUserName,
+        a.target_role_id AS targetRoleId,
+        tr.role_name     AS targetRoleName,
+        a.apply_content  AS applyContent,
+        a.before_content AS beforeContent,
+        a.apply_reason   AS applyReason,
+        a.status,
+        a.approver_id    AS approverId,
+        pv.nickname      AS approverName,
+        a.approve_opinion AS approveOpinion,
+        a.approve_time   AS approveTime,
+        a.create_time    AS createTime,
+        a.version        AS version
+    </sql>
+
+    <sql id="applyJoins">
+        FROM sys_apply_approval a
+                 LEFT JOIN sys_user au ON au.id = a.applicant_id
+                 LEFT JOIN sys_user tu ON tu.id = a.target_user_id
+                 LEFT JOIN sys_user pv ON pv.id = a.approver_id
+                 LEFT JOIN sys_role tr ON tr.id = a.target_role_id AND tr.deleted = 0
+    </sql>
+
+    <!--
+        工单分页。
+        onlyMine / onlyTodo 的过滤也放在 SQL 里（而不是查完再内存筛），
+        否则分页条数会错 —— 这是"数据过滤必须在 SQL 层"的同一道理。
+    -->
+    <select id="selectApplyPage" resultType="com.lab.cms.vo.ApplyVO">
+        SELECT
+        <include refid="applyColumns"/>
+        <include refid="applyJoins"/>
+        <where>
+            a.deleted = 0
+            <if test="q.applyNo != null and q.applyNo != ''">
+                AND a.apply_no LIKE CONCAT(#{q.applyNo}, '%')
+            </if>
+            <if test="q.applyType != null">
+                AND a.apply_type = #{q.applyType}
+            </if>
+            <if test="q.status != null">
+                AND a.status = #{q.status}
+            </if>
+            <if test="q.applicantId != null">
+                AND a.applicant_id = #{q.applicantId}
+            </if>
+            <if test="q.targetUserId != null">
+                AND a.target_user_id = #{q.targetUserId}
+            </if>
+            <!-- 只看我提交的：非超管才有意义（超管看全部用于审计） -->
+            <if test="q.onlyMine != null and q.onlyMine and currentUserId != null">
+                AND a.applicant_id = #{currentUserId}
+            </if>
+            <!-- 待我审批：待领取 / 审批中，且不是自己提交的 -->
+            <if test="q.onlyTodo != null and q.onlyTodo and currentUserId != null">
+                AND a.status IN (0, 1)
+                AND a.applicant_id &lt;&gt; #{currentUserId}
+            </if>
+        </where>
+        <!-- 不写 ORDER BY：排序由 PageQuery.toMpPage() 统一控制（缺省 create_time desc） -->
+    </select>
+
+    <!-- 工单详情 -->
+    <select id="selectApplyDetailById" resultType="com.lab.cms.vo.ApplyVO">
+        SELECT
+        <include refid="applyColumns"/>
+        <include refid="applyJoins"/>
+        WHERE a.id = #{id}
+          AND a.deleted = 0
+    </select>
+
+    <!--
+        看板统计：一条 SQL 用 SUM(CASE WHEN ...) 聚合出全部指标。
+        对比"6 个 count 查询"，这是一次网络往返。
+    -->
+    <select id="selectStats" resultType="com.lab.cms.vo.ApplyStatsVO">
+        SELECT COUNT(*)                                                     AS total,
+               SUM(CASE WHEN status = 0 THEN 1 ELSE 0 END)                  AS submitted,
+               SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END)                  AS processing,
+               SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END)                  AS approved,
+               SUM(CASE WHEN status = 3 THEN 1 ELSE 0 END)                  AS rejected,
+               SUM(CASE WHEN status = 4 THEN 1 ELSE 0 END)                  AS canceled,
+               SUM(CASE WHEN apply_type = 1 THEN 1 ELSE 0 END)              AS roleApplyCount,
+               SUM(CASE WHEN apply_type = 2 THEN 1 ELSE 0 END)              AS permChangeCount,
+               SUM(CASE WHEN apply_type = 3 THEN 1 ELSE 0 END)              AS permRecoverCount
+        FROM sys_apply_approval
+        WHERE deleted = 0
+    </select>
+
+    <!-- 当日最大工单号（生成流水号，如 AP20261110 + 4 位序号） -->
+    <select id="selectMaxApplyNoByPrefix" resultType="java.lang.String">
+        SELECT MAX(apply_no)
+        FROM sys_apply_approval
+        WHERE apply_no LIKE CONCAT(#{prefix}, '%')
+    </select>
+
+</mapper>

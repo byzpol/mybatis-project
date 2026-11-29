@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    SysOperLogMapper 的审计侧 SQL（规则引擎 + 告警池）。
+
+    ⚠️ 为什么每条语句都写 deleted = 0
+    MP 的 @TableLogic 只管 BaseMapper 生成的方法，手写 XML 是原样执行的。
+    本表有 deleted 列，所以这里必须自己写 —— 这是 P-30（第 3 次踩）。
+
+    ⚠️ 为什么 resultType 而不是 resultMap
+    全局开了 map-underscore-to-camel-case，下划线列名会自动映射到驼峰属性。
+    只有列名与属性名不是简单驼峰对应时才需要 resultMap，本表不属于这种。
+
+    ⚠️ 为什么 selectPending 用 id 游标
+    规则引擎边扫边改 log_state，结果集在扫描过程中持续变小。
+    用 OFFSET 翻页会跳过数据：处理完第一批后，原来的第 501 条变成第 1 条，
+    而 OFFSET 500 直接跳到第 501 条 → 中间 500 条永远不会被判定。
+    id 单调递增，用 id > lastId 的游标不受"结果集缩小"影响。
+-->
+<mapper namespace="com.lab.cms.mapper.SysOperLogMapper">
+
+    <!--
+      ⚠️ 这个列清单是"漏列事故"的高发区：D 的原实现漏了 5 列，
+      本轮第一版又漏了 req_param / response_result —— 表现是告警列表里
+      "请求参数"那一栏全空，而接口返回 200，没有任何报错线索。
+      加列时请对照 information_schema 的 26 列逐个数，不要凭记忆写。
+    -->
+    <sql id="Audit_Column_List">
+        id, user_id, user_name, module, action, oper_desc,
+        request_uri, request_method, req_param, response_result,
+        resp_code, result_status,
+        error_msg, cost_ms, client_ip, trace_id,
+        log_state, rule_code, alert_level, auditor_id, audit_result, close_time,
+        create_by, create_time
+    </sql>
+
+    <!-- 游标取待判定日志：id 升序，只取 log_state = 0 -->
+    <select id="selectPending" resultType="com.lab.cms.entity.SysOperLog">
+        SELECT <include refid="Audit_Column_List"/>
+        FROM sys_oper_log
+        WHERE deleted = 0
+          AND log_state = 0
+          AND id &gt; #{lastId}
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 命中观察项/白名单：已匹配，不进告警池。带 log_state = 0 前置条件保证幂等 -->
+    <update id="markMatched">
+        UPDATE sys_oper_log
+        SET log_state = 1,
+            rule_code = #{ruleCode},
+            alert_level = #{level},
+            update_time = NOW()
+        WHERE id = #{id}
+          AND deleted = 0
+          AND log_state = 0
+    </update>
+
+    <!-- 命中告警类规则：进告警池 -->
+    <update id="markAlert">
+        UPDATE sys_oper_log
+        SET log_state = 2,
+            rule_code = #{ruleCode},
+            alert_level = #{level},
+            update_time = NOW()
+        WHERE id = #{id}
+          AND deleted = 0
+          AND log_state = 0
+    </update>
+
+    <!--
+      R1 / R2 的计数。
+      action 传 null 时不过滤操作类型 —— R2 要的是"所有删除类操作之和"，
+      由调用方把 DELETE 拆成多次查询后累加，或者直接传 null 统计所有写操作。
+      ⚠️ 这里不要用 <if> 拼 OR，条件必须二选一，否则索引失效。
+    -->
+    <select id="countByUserAndAction" resultType="int">
+        SELECT COUNT(1)
+        FROM sys_oper_log
+        WHERE deleted = 0
+          AND user_id = #{userId}
+          AND create_time &gt;= #{begin}
+          AND create_time &lt; #{end}
+        <if test="action != null and action != ''">
+            AND action = #{action}
+        </if>
+    </select>
+
+    <!-- R3：被权限拦掉的次数。用 resp_code = 403 而不是 result_status，
+         因为 result_status 是 1/0 口径（见 Q-06），403 才是"被拦截"的精确表达 -->
+    <select id="countDenied" resultType="int">
+        SELECT COUNT(1)
+        FROM sys_oper_log
+        WHERE deleted = 0
+          AND user_id = #{userId}
+          AND resp_code = 403
+          AND create_time &gt;= #{begin}
+          AND create_time &lt; #{end}
+    </select>
+
+    <!-- 告警池：log_state >= 2 表示已告警/审计中/已闭环 -->
+    <select id="selectAlerts" resultType="com.lab.cms.entity.SysOperLog">
+        SELECT <include refid="Audit_Column_List"/>
+        FROM sys_oper_log
+        WHERE deleted = 0
+          AND log_state &gt;= #{state}
+        <if test="level != null">
+            AND alert_level &gt;= #{level}
+        </if>
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!--
+      认领：2 → 3。返回 0 表示"已被别人认领"或"状态不允许"。
+      状态本身当锁用，比抢分布式锁简单，也没有死锁风险。
+    -->
+    <update id="claim">
+        UPDATE sys_oper_log
+        SET log_state = 3,
+            auditor_id = #{auditorId},
+            update_time = NOW()
+        WHERE id = #{id}
+          AND deleted = 0
+          AND log_state = 2
+    </update>
+
+    <!-- 闭环：3 → 4，写结论与闭环时间 -->
+    <update id="close">
+        UPDATE sys_oper_log
+        SET log_state = 4,
+            auditor_id = #{auditorId},
+            audit_result = #{result},
+            close_time = NOW(),
+            update_time = NOW()
+        WHERE id = #{id}
+          AND deleted = 0
+          AND log_state = 3
+    </update>
+
+    <select id="countByState" resultType="java.util.Map">
+        SELECT log_state AS state, COUNT(1) AS cnt
+        FROM sys_oper_log
+        WHERE deleted = 0
+        GROUP BY log_state
+        ORDER BY log_state
+    </select>
+
+    <!-- ==================== 日志归档（阶段 3-G） ==================== -->
+
+    <!--
+      ⚠️ 归档用的列清单必须覆盖 27 列（含 deleted），而且 history 表列顺序与主表一致。
+      不要偷懒写 SELECT *：一旦有人给主表加列而历史表没同步（或加在不同位置），
+      列会直接错位，而且 INSERT 不报错 —— 数据静默进错列。
+      这是 P-34（手写 XML 漏列）的同类，但后果更重：漏列只是少个值，错位是串列。
+    -->
+    <sql id="Archive_Column_List">
+        id, user_id, user_name, module, action, oper_desc,
+        request_uri, request_method, req_param, response_result,
+        resp_code, result_status, error_msg, cost_ms, client_ip, trace_id,
+        log_state, rule_code, alert_level, auditor_id, audit_result, close_time,
+        create_by, create_time, update_by, update_time, deleted
+    </sql>
+
+    <!--
+      ⚠️ 这三条语句共用同一个 WHERE，改动必须三处同步（count / move / delete）。
+      把条件抽成 <sql> 片段是为了让"只改一处"成为可能。
+    -->
+    <sql id="Archivable_Where">
+        WHERE deleted IN (0, 1)
+          AND log_state IN (0, 1, 4)
+          AND create_time &lt; #{cutoff}
+          AND id &lt;= #{watermark}
+    </sql>
+
+    <select id="selectMaxId" resultType="java.lang.Long">
+        SELECT MAX(id) FROM sys_oper_log
+    </select>
+
+    <select id="countArchivable" resultType="int">
+        SELECT COUNT(1) FROM sys_oper_log
+        <include refid="Archivable_Where"/>
+    </select>
+
+    <!--
+      INSERT IGNORE：归档表 id 是主键。
+      上月搬到一半失败（比如 DELETE 超时），本月重跑时已搬过的行会被 IGNORE 掉，
+      而不是抛 Duplicate entry 让整个任务永久失败。
+    -->
+    <insert id="moveToHistory">
+        INSERT IGNORE INTO sys_oper_log_history (<include refid="Archive_Column_List"/>)
+        SELECT <include refid="Archive_Column_List"/>
+        FROM sys_oper_log
+        <include refid="Archivable_Where"/>
+    </insert>
+
+    <delete id="deleteArchived">
+        DELETE FROM sys_oper_log
+        <include refid="Archivable_Where"/>
+    </delete>
+
+    <!-- 未闭环告警（待处理 2 / 审计中 3）：这部分永远不会被归档，会一直压在主表 -->
+    <select id="countUnclosedAlerts" resultType="int">
+        SELECT COUNT(1) FROM sys_oper_log
+        WHERE deleted = 0 AND log_state IN (2, 3)
+    </select>
+
+</mapper>

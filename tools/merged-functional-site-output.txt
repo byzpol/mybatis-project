@@ -1,0 +1,97 @@
+
+==========================================================
+ 全站功能巡检  http://localhost:8080/cms-mis
+ 时间 2026-11-26 14:28:57
+==========================================================
+  PASS  五个角色都能登录   [admin=200 author=200 editor=200 chief=200 viewer=200]
+
+【一】文章：草稿 → 提交 → 初审 → 终审 → 发布 → 下架 → 归档（含版本与回滚）
+  PASS  作者建草稿   [code=200 msg=草稿保存成功]
+  PASS  拿到文章 id   [id=37]
+  PASS  草稿详情可查   [status=0 标题=巡检稿件142858]
+  PASS  草稿状态=0   [status=0]
+  PASS  改草稿成功
+  PASS  作者提交初审
+  PASS  提交后状态=1（待编辑初审）   [status=1]
+  PASS  作者不能审自己的稿（403 垂直越权 / 11004 不能审自己的）   [code=11004]
+  PASS  编辑初审通过   [code=200 msg=审核完成]
+  PASS  初审后状态=2（待主编终审）   [status=2]
+  PASS  编辑不能发布（403）
+  PASS  主编终审通过   [code=200 msg=审核完成]
+  PASS  终审后状态=3（审核通过）   [status=3]
+  PASS  审核流水有两条（初审+终审）   [流水 2 条]
+  PASS  主编发布
+  PASS  发布后状态=5
+  PASS  版本快照已生成   [版本 3 个]
+  PASS  已发布的文章不允许回滚（11002）   [code=11002 msg=文章当前状态为「已发布」，不允许回滚（仅草稿、已驳回、已撤回可回滚）]
+  PASS  下架成功
+  PASS  归档成功
+  PASS  归档后状态=9
+  PASS  已归档的文章不可编辑（11011）
+  PASS  编辑驳回成功   [code=200 msg=审核完成]
+  PASS  驳回后状态=4
+  PASS  驳回必须填意见（11014）   [code=11014]
+  PASS  已驳回的稿子可以回滚到历史版本   [versionNo=1 code=200 msg=已回滚到指定版本]
+  PASS  删除草稿成功
+  PASS  批量提交成功条数=2   [success=2 fail=0]
+  PASS  文章列表按状态筛选可用   [total=3]
+  PASS  viewer 不能建稿（403）
+
+【二】分类与标签（增删改 / 启停 / 绑定）
+  PASS  编辑建分类   [code=200 msg=分类创建成功]
+  PASS  新分类能查到   [id=34]
+  PASS  改分类
+  PASS  停用分类
+  PASS  作者不能删分类（403）
+  PASS  编辑删分类
+  PASS  分类树非空   [顶层节点 3 个]
+  PASS  建标签   [code=200 msg=标签创建成功]
+  PASS  新标签能查到   [id=13]
+  PASS  同名标签被拒（12007）   [code=12007]
+  PASS  给文章绑定标签   [code=200 msg=标签已保存]
+  PASS  能回读文章的标签   [code=200 标签 1 个]
+  PASS  删标签   [code=200 msg=标签已删除]
+
+【三】日志与报表（操作日志 / 登录日志 / 统计 / 快照）
+  PASS  主工程操作日志分页   [total=561]
+  PASS  主工程登录日志分页   [total=125]
+  PASS  日志统计有数据   [返回非空]
+  PASS  viewer 不能看日志（403）
+  PASS  报表概览非空   [返回非空]
+  PASS  报表类型列表非空   [类型 5 个]
+  PASS  生成报表快照
+
+【四】导出任务中心（用户导出 / 日志导出 / 轮询 / 下载 / 越权下载 / 清理）
+  PASS  提交用户导出任务   [code=200 msg=导出任务已提交，任务号 EX2026112614285933B3D]
+  PASS  用户导出任务成功（status=2）   [status=2 行数=3052]
+  PASS  下载用户导出文件   [字节=222625]
+  PASS  别人下载不了我的任务（403）
+  PASS  提交日志导出任务   [code=200 msg=导出任务已提交，任务号 EX2026112614285934A169]
+  PASS  日志导出任务成功（status=2）   [status=2 行数=566]
+  PASS  非法任务类型被拒（400）
+  PASS  下载不存在的任务返回 400/404
+  PASS  手动清理过期任务/孤儿文件
+  PASS  删除导出任务
+
+【五】权限边界（两套权限码并存，验真实效果）
+  PASS  viewer 能读文章列表（article:list 已映射到 article:view）   [code=200 msg=操作成功]
+  PASS  viewer 不能看用户列表（无 system:user:list）
+  PASS  editor 不能进审批中心待办（无 system:apply:audit）
+  PASS  admin 能看审批待办
+  PASS  chief 不在审批人矩阵里，待办 403
+  PASS  chief 不能删角色（无 system:role:delete）
+  PASS  author 不能导出用户（无 system:user:export）
+
+【六】安全与边界
+  PASS  带脚本标签的输入不导致 500   [code=200]
+  PASS  脚本内容原样存储、输出转义责任在前端（接口返回 JSON 不执行）   [summary=<script>alert(1)</script>]
+  PASS  超长标题被校验拦（400）
+  NOTE  已知缺陷复现：不存在的 categoryId 建稿返回 200 并落库 id=44
+  PASS  不存在的文章详情返回业务码
+  PASS  未登录调导出任务列表被 401
+
+==========================================================
+ 结果：PASS 73 / FAIL 0 / 共 73 项
+==========================================================
+
+⚠️ 本脚本会改数据。跑单元测试前请重建库：init.sql → init-memberC-addon.sql → init-memberC-seed.sql

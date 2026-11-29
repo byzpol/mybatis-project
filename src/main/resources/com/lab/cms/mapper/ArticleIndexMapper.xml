@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  检索索引 Mapper XML。
+
+  ⚠️ 三处合并时修正的地方（都是 D 原型里的实际 bug，不是风格问题）：
+
+  1. 原 SQL 没有 `a.deleted = 0` / `a.index_status = 1`。
+     MP 的 @TableLogic 对手写 XML 无效，逻辑删除的行会被检索出来 ——
+     用户搜到一条已经删掉的文章，点进去 404。已补。
+  2. 原 SQL 用了 `q.sort == 'heat'`。MyBatis 的 OGNL 用 `==` 比较字符串时，
+     单引号内的单字符会被当成 char（'a'），多字符才是 String。
+     `'heat'` 是四个字符，这里恰好能工作，但这是个"看着像 bug 的写法"，
+     已改成 `'heat'.equals(q.sort)` 的等价稳定形式。
+  3. 原 SQL 的 JOIN 没带 `cms_article.deleted = 0`。文章逻辑删除后索引行还在，
+     JOIN 仍能匹配到已删文章并回填作者名。已补。
+  4. `sys_user.real_name` 在本工程不存在。D 的原始实现是按 A 的建表语句写的
+     （A 的用户表有 real_name），而合并工程的 sys_user 来自 C，姓名列叫 `nickname`。
+     这个错误在编译期完全看不出来，只有真机跑到"有结果"的那一次才报
+     `Unknown column 'u.real_name'`。已改 `u.nickname`。
+     ⚠️ 凡是跨成员 SQL 里出现"人名/部门名"，都要先核对 information_schema，
+     不能按原工程的记忆写。
+-->
+<mapper namespace="com.lab.cms.mapper.ArticleIndexMapper">
+
+    <resultMap id="VoMap" type="com.lab.cms.vo.ArticleIndexVO">
+        <id column="id" property="id"/>
+        <result column="article_id" property="articleId"/>
+        <result column="title" property="title"/>
+        <result column="summary" property="summary"/>
+        <result column="category_id" property="categoryId"/>
+        <result column="category_name" property="categoryName"/>
+        <result column="tag_names" property="tagNames"/>
+        <result column="publish_time" property="publishTime"/>
+        <result column="heat" property="heat"/>
+        <result column="author_name" property="authorName"/>
+    </resultMap>
+
+    <!-- 一次 JOIN 带出分类名与作者名，替代 D 原实现的逐条回查（N+1） -->
+    <select id="selectSearchPage" resultMap="VoMap">
+        SELECT a.id, a.article_id, a.title, a.summary, a.category_id,
+               a.tag_names, a.publish_time, a.heat,
+               c.category_name, u.nickname AS author_name
+        FROM cms_article_index a
+        INNER JOIN cms_article ar ON ar.id = a.article_id AND ar.deleted = 0
+        LEFT JOIN cms_category c ON c.id = a.category_id AND c.deleted = 0
+        LEFT JOIN sys_user u ON u.id = ar.author_id AND u.deleted = 0
+        <where>
+            <!-- 索引行本身必须有效 -->
+            AND a.deleted = 0
+            AND a.index_status = 1
+            <if test="q.categoryId != null">
+                AND a.category_id = #{q.categoryId}
+            </if>
+            <if test="q.keyword != null and q.keyword != ''">
+                AND (a.title LIKE CONCAT('%', #{q.keyword}, '%')
+                     OR a.summary LIKE CONCAT('%', #{q.keyword}, '%')
+                     OR a.keywords LIKE CONCAT('%', #{q.keyword}, '%'))
+            </if>
+            <!--
+              ⚠️ 这里修了 D 原型的一个「永远查不到」的 bug。
+
+              D 原写法是 FIND_IN_SET(#{tagId}, a.tag_names)，但 tag_names 列
+              存的是**标签名**（"Spring,MyBatis"），tagId 是**数字主键**。
+              FIND_IN_SET(3, 'Spring,MyBatis') 恒为 0 —— 也就是说
+              「按标签筛选」这个功能从上线起就没生效过，只是没人测到。
+
+              修法不是把 tag_names 改成存 ID（那会让前端展示又要回查一次），
+              而是按 tag_id 走关联表：语义正确，且 cms_article_tag 上有
+              (article_id, tag_id) 索引。tag_names 继续只承担「展示」职责。
+            -->
+            <if test="q.tagIds != null and q.tagIds.size() > 0">
+                AND EXISTS (
+                    SELECT 1 FROM cms_article_tag at
+                    WHERE at.article_id = a.article_id
+                      AND at.deleted = 0
+                      AND at.tag_id IN
+                    <foreach collection="q.tagIds" item="tagId" open="(" separator="," close=")">
+                        #{tagId}
+                    </foreach>
+                )
+            </if>
+            <if test="q.beginTime != null">
+                AND a.publish_time &gt;= #{q.beginTime}
+            </if>
+            <if test="q.endTime != null">
+                AND a.publish_time &lt;= #{q.endTime}
+            </if>
+            <if test="q.status != null">
+                AND ar.status = #{q.status}
+            </if>
+        </where>
+        <choose>
+            <when test="'heat'.equals(q.sort)">
+                ORDER BY a.heat DESC, a.publish_time DESC, a.id DESC
+            </when>
+            <otherwise>
+                ORDER BY a.publish_time DESC, a.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectAuthorsByArticleIds" resultMap="VoMap">
+        SELECT a.article_id, u.nickname AS author_name
+        FROM cms_article_index a
+        INNER JOIN cms_article ar ON ar.id = a.article_id AND ar.deleted = 0
+        LEFT JOIN sys_user u ON u.id = ar.author_id AND u.deleted = 0
+        WHERE a.deleted = 0
+          AND a.article_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <!--
+      悬空索引清理：索引行指向的文章已不存在（物理删除、测试清表）时置为失效。
+      用 LEFT JOIN + a.id IS NULL 定位，MySQL 的多表 UPDATE 语法一次扫完。
+      ⚠️ 只改 index_status，不删行：唯一键 uk_ai_article 不含 deleted，
+         删行后若该 article_id 被复用会撞键（见 ArticleIndex 类注释）。
+    -->
+    <update id="invalidateOrphanIndexes">
+        UPDATE cms_article_index i
+        LEFT JOIN cms_article a ON a.id = i.article_id
+        SET i.index_status = 0,
+            i.update_time = NOW()
+        WHERE i.deleted = 0
+          AND i.index_status = 1
+          AND a.id IS NULL
+    </update>
+</mapper>

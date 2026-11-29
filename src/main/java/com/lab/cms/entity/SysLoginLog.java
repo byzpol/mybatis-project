@@ -42,6 +42,18 @@ public class SysLoginLog extends BaseEntity {
     @TableField("ip")
     private String ip;
 
+    /**
+     * 登录地点（合并时新增的可空列，A 侧不填）。
+     * <p>D 的安全审计需要按地区聚合"异地登录"，例如
+     * 「同一个账号一小时内在两个城市登录」是盗号的高置信信号。
+     * <p>⚠️ 本列<b>不由后端解析 IP 得出</b>：把 IP 段映射到城市需要维护离线库
+     * 或调第三方接口，两者都不适合放进课程项目的请求链路（一次登录多一次外部依赖）。
+     * 目前的口径是：前端/网关若已解析则透传，没有就留 null，
+     * <b>不用"内网/未知"之类的假值填充</b> —— null 是"不知道"，假值是"编的"。
+     */
+    @TableField("login_location")
+    private String loginLocation;
+
     /** User-Agent（截断到 500 字符）。用于识别异常客户端 */
     @TableField("user_agent")
     private String userAgent;

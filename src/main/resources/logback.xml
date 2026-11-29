@@ -21,10 +21,10 @@
     <!-- ==================== 属性定义 ==================== -->
     <property name="LOG_PATH" value="./logs"/>
     <property name="LOG_PATTERN"
-              value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{40} - %msg%n"/>
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{traceId:-no-trace}] %-5level %logger{40} - %msg%n"/>
     <!-- 带颜色的控制台格式（仅在支持 ANSI 的终端生效，IDEA 控制台支持） -->
     <property name="CONSOLE_PATTERN"
-              value="%d{HH:mm:ss.SSS} %highlight(%-5level) %cyan(%logger{36}) - %msg%n"/>
+              value="%d{HH:mm:ss.SSS} [%X{traceId:-no-trace}] %highlight(%-5level) %cyan(%logger{36}) - %msg%n"/>
 
     <!-- ==================== 1. 控制台输出 ==================== -->
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">

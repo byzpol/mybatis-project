@@ -52,6 +52,10 @@ public class LoginInterceptor implements HandlerInterceptor {
     @Autowired
     private ObjectMapper objectMapper;
 
+    /** 在线会话登记表（只做"最后活跃时间"刷新，失败不影响请求） */
+    @Autowired
+    private com.lab.cms.service.OnlineUserRegistry onlineUserRegistry;
+
     /**
      * 在 Handler 执行前调用。
      *
@@ -83,12 +87,14 @@ public class LoginInterceptor implements HandlerInterceptor {
             return false;
         }
 
-        // ---- 3. 后台管理系统要求账号处于启用状态 ----
-        // 这里不做校验（登录时已校验），因为账号可能在使用过程中被管理员禁用。
-        // 严格做法是每次请求都查一次库确认账号状态，但那样每个请求多一次查询，
-        // 成本过高。折中方案：把"账号被禁用时的强制下线"放在管理员禁用操作的 Service 里
-        // —— 禁用时主动清掉该用户的所有 Session（需要 SessionRegistry，超出课程范围）。
-        // 本项目采取的做法：登录时校验 + 依赖管理员禁用后用户下次登录失败。
+        // ---- 3. 刷新在线会话的最后活跃时间 ----
+        // 只更新内存里的一条记录，不查库，成本可忽略；"在线用户"页据此判断谁在活跃。
+        onlineUserRegistry.touch(session.getId());
+
+        // ---- 4. 账号状态不每请求查库 ----
+        // 代价：管理员禁用账号后，对方不会被立刻拦下。
+        // 本工程用"在线会话登记表"补齐这个缺口：禁用/删除账号时主动
+        // {@code kickByUserId()} 把该用户所有会话 invalidate（见 UserServiceImpl#changeStatus）。
         return true;
     }
 

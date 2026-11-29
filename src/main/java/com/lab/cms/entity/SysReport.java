@@ -6,38 +6,66 @@ import com.lab.cms.base.BaseEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
-import java.time.LocalDateTime;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /**
- * 统计报表实体，对应表 {@code sys_report}。
+ * 统计指标实体，对应表 {@code sys_report}。
  *
- * <h3>这张表在 S24 之前是什么状态</h3>
- * <p>建表语句 + <b>1 条种子数据</b>（"文章状态分布统计"，{@code report_type=1}，
- * 2026-10-05 由 admin 生成），但全仓<b>没有实体、没有 Mapper、没有接口</b>。
- * 与标签两张表同类：设计了、填了种子、没跑起来。
- * S24 补报表快照接口时才有第一个写入方。
+ * <h2>⚠️ 这张表是<b>指标-值</b>结构，不是"报表快照"结构</h2>
+ * <p>合并前本类存的是"一份报表快照"：{@code report_name} / {@code report_type} /
+ * {@code result_json}（一整段 JSON）/ {@code generator_id} / {@code generate_time}，
+ * 一行 = 某次生成的一份报表。
  *
- * <h3>⚠️ {@code result_json} 是 MySQL 的 {@code JSON} 列</h3>
- * <p>两条实际影响：
- * <ul>
- *   <li><b>写入必须是合法 JSON</b>。随便塞一个字符串（比如 {@code "abc"}）会报
- *       {@code Invalid JSON text}。所以 Java 侧必须用 {@code ObjectMapper}
- *       序列化，而不是手拼字符串 —— 手拼漏一个引号就是运行期错误。</li>
- *   <li><b>JDBC 读出来是 String</b>（驱动把 JSON 当字符类型返回），
- *       需要回读成对象时由 Service 再反序列化。</li>
- * </ul>
+ * <p>合并后按 D 的口径改成<b>一行一个指标值</b>：
  *
- * <p>{@code stat_period} 是自由文本（{@code VARCHAR(50)}），
- * 既能放 {@code "2026-10"} 也能放 {@code "2026-10-05~2026-10-11"}，
- * 这是刻意的 —— 硬拆成起止两列会把"月度"这种周期表达不进去。
+ * <pre>
+ * (stat_dim, stat_period, metric_code, stat_date) → metric_value
+ * ('content', 'day',       'article_publish_cnt', '2026-10-05') → 3
+ * </pre>
  *
- * <h3>为什么继承 {@link BaseEntity}</h3>
- * <p>判据仍然是"库表有没有那五列"：{@code sys_report} 带齐了
- * {@code create_by / create_time / update_by / update_time / deleted}，所以继承。
- * <p>⚠️ 注意它<b>另有</b>一组业务时间字段 {@code generator_id} / {@code generate_time}，
- * 与审计四字段语义不同：前者是"这份报表是谁在哪一刻生成的"（业务事实），
- * 后者是"这一行是谁写进库的"（数据治理）。正常情况下两者相同，但分开保留
- * 才能表达"系统定时任务代生成"这类场景（那时 {@code generator_id} 会是哨兵值 0）。
+ * <p><b>为什么换成这种结构</b>：快照式要回答"本月发布量比上月多多少"，
+ * 得把两段 JSON 反序列化再逐字段比；指标式只是一句
+ * {@code WHERE metric_code='article_publish_cnt' AND stat_date BETWEEN ...}。
+ * 后者能被 SQL 直接聚合、能被索引命中，也是数据仓库里指标表的通行做法。
+ *
+ * <h2>⚠️ 五个业务列的语义（照抄库表，不要凭列名猜）</h2>
+ * <table border="1">
+ *   <tr><th>列</th><th>类型</th><th>语义</th><th>取值示例</th></tr>
+ *   <tr><td>{@code stat_dim}</td><td>varchar(30) NOT NULL</td>
+ *       <td><b>统计维度</b>（哪一类指标）</td><td>{@code content} / {@code audit} / {@code user} / {@code oper}</td></tr>
+ *   <tr><td>{@code stat_period}</td><td>varchar(20) NOT NULL</td>
+ *       <td><b>统计粒度</b>，不是"哪个月"</td><td>{@code day} / {@code week} / {@code month}</td></tr>
+ *   <tr><td>{@code metric_code}</td><td>varchar(50) NOT NULL</td>
+ *       <td>指标码（蛇形小写）</td><td>{@code article_publish_cnt}</td></tr>
+ *   <tr><td>{@code metric_value}</td><td>decimal(18,2) NOT NULL</td>
+ *       <td>指标值。<b>整数值也用 BigDecimal</b> —— 列类型是 DECIMAL，
+ *           用 Long 接会在 {@code audit_avg_cost_ms} 这类小数值上丢精度</td>
+ *       <td>{@code 3.00}</td></tr>
+ *   <tr><td>{@code stat_date}</td><td>date NOT NULL</td>
+ *       <td><b>统计日期</b>（粒度内的代表日）。"哪个月"由它推出，
+ *           不由 {@code stat_period} 表达</td><td>{@code 2026-10-05}</td></tr>
+ * </table>
+ *
+ * <p>⚠️ 最容易错的一条：{@code stat_period} 存的是 <b>{@code 'day'}</b>，
+ * 不是 <b>{@code '2026-10'}</b>。原 A 的实现把"2026-11"这种月份写进这一列，
+ * 与种子数据（{@code 'day'}）和唯一键语义都对不上。
+ *
+ * <h2>⚠️ 唯一键 {@code uk_report(stat_dim, stat_period, metric_code, stat_date)}</h2>
+ * <p>这个唯一键<b>不含 {@code deleted}</b>，由此产生两条必须遵守的约束：
+ * <ol>
+ *   <li><b>重算必须走 upsert</b>（{@code INSERT ... ON DUPLICATE KEY UPDATE}），
+ *       不能"先 insert 再看情况"。同一个四元组重复写会直接 1062。
+ *       实现见 {@code SysReportMapper#upsertMetric}。</li>
+ *   <li><b>本表不做逻辑删除</b>。逻辑删除把 {@code deleted} 置 1 但行还在，
+ *       再想插入同一四元组就撞唯一键 —— 于是"删不掉、也写不回"。
+ *       指标是可重算的派生数据，要"删"就重算覆盖，
+ *       确需清理时用物理 DELETE。</li>
+ * </ol>
+ *
+ * <h2>归属</h2>
+ * <p>本表归 <b>D（日志统计域）</b>。A 侧只提供 {@code /reports/overview} 的实时计算
+ * 与一次"重算并落指标"的入口，不定义指标含义的最终解释权。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -46,30 +74,29 @@ public class SysReport extends BaseEntity {
 
     private static final long serialVersionUID = 1L;
 
-    /** 报表名称。 */
-    @TableField("report_name")
-    private String reportName;
+    /**
+     * 统计维度：{@code content} 内容 / {@code audit} 审核 / {@code user} 用户 / {@code oper} 操作。
+     * <p>⚠️ 是小写字符串，不是数字枚举 —— 与库表种子一致。
+     */
+    @TableField("stat_dim")
+    private String statDim;
 
     /**
-     * 报表类型：1 文章状态分布 / 2 分类分布 / 3 审核效率 / 4 用户活跃 / 9 自定义。
-     * <p>取值以库表列注释为准（种子数据只有 1）。
+     * 统计粒度：{@code day} / {@code week} / {@code month}。
+     * <p>⚠️ 不是"2026-10"这种周期文本。
      */
-    @TableField("report_type")
-    private Integer reportType;
-
-    /** 统计周期，如 {@code 2026-10} 或 {@code 2026-10-05~2026-10-11}。 */
     @TableField("stat_period")
     private String statPeriod;
 
-    /** 统计结果 JSON 快照（必须合法 JSON，写入前由 ObjectMapper 序列化）。 */
-    @TableField("result_json")
-    private String resultJson;
+    /** 指标码，如 {@code article_publish_cnt}。 */
+    @TableField("metric_code")
+    private String metricCode;
 
-    /** 生成人 ID（逻辑外键 {@code sys_user.id}）。 */
-    @TableField("generator_id")
-    private Long generatorId;
+    /** 指标值。 */
+    @TableField("metric_value")
+    private BigDecimal metricValue;
 
-    /** 生成时间（业务时间，非审计时间）。 */
-    @TableField("generate_time")
-    private LocalDateTime generateTime;
+    /** 统计日期。 */
+    @TableField("stat_date")
+    private LocalDate statDate;
 }

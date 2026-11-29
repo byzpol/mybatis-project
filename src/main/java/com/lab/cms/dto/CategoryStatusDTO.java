@@ -2,41 +2,47 @@ package com.lab.cms.dto;
 
 import lombok.Data;
 
-import javax.validation.constraints.Max;
-import javax.validation.constraints.Min;
 import javax.validation.constraints.NotNull;
 import java.io.Serializable;
 
 /**
- * 分类启停用入参。
+ * 分类启用 / 停用<b>申请</b>入参。
  *
- * <h3>为什么启停用要单独一个 DTO，而不是复用 {@code CategorySaveDTO}</h3>
- * <p>语义不同：编辑是"整体替换名称/父级/排序"，
- * 启停用是"翻转一个开关"。合成一个 DTO 的后果是
- * "改个状态还得把名称一起传上来"，一旦前端漏传就会把名称清空
- * （这正是 {@code updateById} 跳过 null 字段那类静默失效的高发场景）。
+ * <p>来源：B 的 {@code com.cms.dto.CategoryStatusDTO}，阶段 3-F 并入。
  *
- * <h3>⚠️ 为什么校验写成 {@code @Min(0) @Max(1)} 而不是 {@code @Pattern("0|1")}</h3>
- * <p>这是 {@code Integer} 类型，用数值范围校验更自然，报错信息也更人能读懂
- * （{@code @Pattern} 要求字段是 String，得先把类型改成 String，
- * 再在 Service 里 parse —— 多一次转换就多一处可能抛 {@code NumberFormatException}）。
+ * <h3>⚠️ 这是一次<b>同名不同构</b>的替换</h3>
+ * <p>本类在阶段 3-F 之前是 A 的形状：{@code {status}}（2 / 4），
+ * 配合 {@code PUT /{id}/status} <b>直接改状态</b>。
+ * B 的形状是 {@code {id, changeType}}（3 启用 / 4 停用），配合
+ * {@code POST /status} <b>提交审批申请</b>。
+ * <p>两个字段都保留了 B 的写法：{@code changeType} 而不是 {@code status}，
+ * 因为它的取值域是 {@code ChangeTypeEnum}（1 新增 / 2 编辑 / 3 启用 / 4 停用 / 5 删除），
+ * <b>不是</b> {@code CategoryStatusEnum}（0~4）。叫 {@code status} 会让人拿 2 当"启用"传进来。
  *
- * <p>超出范围时返回 <b>400</b>，不是静默降级：状态值写错属于调用方错误，
- * 静默当成"不变"会让前端以为设置成功了。
+ * <h3>⚠️ {@code id} 在 body 里而不是路径上</h3>
+ * <p>{@code POST /categories/status} 没有 {@code {id}} 段。B 的原始设计如此，
+ * 保持它：这个端点表达的是"提交一次变更申请"，申请单本身是资源，
+ * 被申请的分类只是它的一个字段。
+ * <p>（对比 {@code PUT /categories/{id}}：那个表达的是"这个分类的目标状态"，
+ * 分类才是资源，所以 id 在路径上。两个端点的 URL 形状差异是有含义的。）
+ *
+ * <h3>为什么不做 {@code @Min/@Max}</h3>
+ * <p>3 和 4 不连续，用范围注解会把 1/2/5 也放进来。改为 Service 里做白名单判断，
+ * 报错信息能直接说"启停申请只接受 3 或 4，当前传入：2"，比"状态值必须在 0~4 之间"有用。
  */
 @Data
 public class CategoryStatusDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /** 分类 ID。 */
+    @NotNull(message = "分类ID不能为空")
+    private Long id;
+
     /**
-     * 启用状态：0 停用 / 1 启用。
-     * <p>{@code @NotNull} 是必须的 —— 不传时 {@code null} 会让下游
-     * {@code setStatus(null)} 走进 {@code NOT_NULL} 策略而被静默跳过，
-     * 接口返回 200 但什么都没改。
+     * 变更类型：<b>3 启用 / 4 停用</b>（见 {@code ChangeTypeEnum}）。
+     * <p>⚠️ 不是 {@code CategoryStatusEnum} 的 2/4 —— 传 2 会被拒绝并提示。
      */
-    @NotNull(message = "状态不能为空")
-    @Min(value = 0, message = "状态只能是 0（停用）或 1（启用）")
-    @Max(value = 1, message = "状态只能是 0（停用）或 1（启用）")
-    private Integer status;
+    @NotNull(message = "变更类型不能为空")
+    private Integer changeType;
 }

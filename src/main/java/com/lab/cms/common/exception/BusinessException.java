@@ -53,6 +53,30 @@ public class BusinessException extends RuntimeException {
     }
 
     /**
+     * 只给提示信息，错误码落到 {@link ErrorCode#BUSINESS_FAIL}（10000）。
+     *
+     * <p>⚠️ 这个构造是<b>为合并成员 B 的代码而加</b>，不是推荐用法。
+     * B 的原始实现是 {@code new BusinessException("分类不存在")}，共 12+ 处；
+     * 若 V2 不提供单参构造，B 并入时这十几处会全部编译失败，
+     * 而逐处改写成 {@code (ErrorCode.CATEGORY_NOT_FOUND)} 是阶段 3 的活，
+     * 不该卡在"编不过"上。
+     *
+     * <p>⚠️ 什么时候<b>不该</b>用它：
+     * <ul>
+     *   <li>语义能落进 11xxx/12xxx/13xxx/14xxx 任何一段 → 用具体码，
+     *       前端才能按码做差异处理（比如"分类下有文章"要引导去迁移而不是重试）。</li>
+     *   <li>需要补充上下文（"当前状态为已发布，不允许提交初审"）→ 用
+     *       {@link #BusinessException(ErrorCode, String)}。</li>
+     * </ul>
+     * <p>用了本构造的分支，在错误码上看只有 10000，日志里必须靠 message 区分 ——
+     * 这也是为什么它只该是过渡手段。
+     */
+    public BusinessException(String message) {
+        super(message);
+        this.code = ErrorCode.BUSINESS_FAIL.getCode();
+    }
+
+    /**
      * 用错误码枚举 + 自定义提示构造。
      * <p>用于"错误码相同但需要补充上下文"的场景，例如：
      * <pre>

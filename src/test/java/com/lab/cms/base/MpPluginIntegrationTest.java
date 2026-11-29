@@ -222,7 +222,8 @@ public class MpPluginIntegrationTest {
         assertEquals("size 应被截断", Integer.valueOf(100), query.getSize());
 
         // 标准三段式：normalize → toMpPage(白名单) → selectPage
-        Page<SysOperLog> mp = query.toMpPage("id", "oper_time");
+        // ⚠️ 白名单是合并后的列名：oper_time 已删除，改成 create_time
+        Page<SysOperLog> mp = query.toMpPage("id", "create_time");
         Page<SysOperLog> result = sysOperLogMapper.selectPage(mp, null);
 
         assertTrue("应查到数据", result.getRecords().size() > 0);
@@ -262,16 +263,18 @@ public class MpPluginIntegrationTest {
     @Test
     public void testInsertFillWorksWithoutRequestContext() {
         SysOperLog log = new SysOperLog();
-        log.setOperId(1L);
-        log.setOperName("s06-test");
+        // ⚠️ 属性名是合并后的口径：operId→userId、operName→userName、operType→action
+        //    requestUrl→requestUri、operIp→clientIp、status→resultStatus；
+        //    operTime 已删除（create_time 就是操作时间，由填充写入）
+        log.setUserId(1L);
+        log.setUserName("s06-test");
         log.setModule("参数校验基座");
-        log.setOperType("TEST");
+        log.setAction("TEST");
         log.setOperDesc(TEST_TAG + "无请求上下文插入");
         log.setRequestMethod("GET");
-        log.setRequestUrl("/api/v1/test");
-        log.setOperIp("127.0.0.1");
-        log.setStatus(1);
-        log.setOperTime(LocalDateTime.now());
+        log.setRequestUri("/api/v1/test");
+        log.setClientIp("127.0.0.1");
+        log.setResultStatus(1);
 
         // 关键：这个 insert 在没有 HTTP 请求的线程里执行。
         // 若 MetaObjectHandler 抛异常，这里就会失败。
@@ -390,16 +393,15 @@ public class MpPluginIntegrationTest {
     /** 插入一条带测试标记的操作日志，返回主键。 */
     private Long insertTaggedLog(String suffix) {
         SysOperLog log = new SysOperLog();
-        log.setOperId(1L);
-        log.setOperName("s06-test");
+        log.setUserId(1L);
+        log.setUserName("s06-test");
         log.setModule("参数校验基座");
-        log.setOperType("TEST");
+        log.setAction("TEST");
         log.setOperDesc(TEST_TAG + suffix);
         log.setRequestMethod("GET");
-        log.setRequestUrl("/api/v1/test");
-        log.setOperIp("127.0.0.1");
-        log.setStatus(1);
-        log.setOperTime(LocalDateTime.now());
+        log.setRequestUri("/api/v1/test");
+        log.setClientIp("127.0.0.1");
+        log.setResultStatus(1);
         sysOperLogMapper.insert(log);
         return log.getId();
     }

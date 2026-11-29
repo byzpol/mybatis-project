@@ -1,24 +1,14 @@
 package com.lab.cms.common.constant;
 
 /**
- * 全局常量：Session key、请求头名、固定角色码、分页默认值等。
+ * 本域常量：Session key、固定角色码、数据范围码、字段长度。
  *
- * <p>对应《企业开发规范清单》2-2 条"禁止魔法值"。
- *
- * <h3>为什么用 final class + 私有构造而不是 interface</h3>
- * <p>用 interface 装常量是历史遗留的坏习惯（因为 interface 的字段隐式是 public static final，
- * 少写几个关键字），但它带来两个问题：
- * <ul>
- *   <li>任何人都能 {@code implements SessionConstant}，从而把常量"继承"进自己的命名空间，
- *       导致常量来源难追溯</li>
- *   <li>若 interface 被反序列化或代理，常量访问语义不清晰</li>
- * </ul>
- * 用 {@code final class} + 私有构造器是《Effective Java》推荐的做法，
- * 明确表达"这是一个工具类，只用来放常量，不应该被实例化或实现"。
+ * <p>对应《企业开发规范清单》"禁止魔法值"一条。
+ * 与团队主工程保持同一套常量口径（{@code LOGIN_USER / SESSION_TIMEOUT_SECONDS / ROLE_ADMIN}），
+ * 便于后续合并零冲突。
  */
 public final class SessionConstant {
 
-    /** 私有构造：阻止实例化 */
     private SessionConstant() {
         throw new UnsupportedOperationException("常量类，禁止实例化");
     }
@@ -28,45 +18,66 @@ public final class SessionConstant {
     /** Session 中登录用户的 key */
     public static final String LOGIN_USER = "LOGIN_USER";
 
-    /** 登录超时（秒）：30 分钟。与 web 容器配置或 Session 的 maxInactiveInterval 配合 */
+    /** 登录超时（秒）：30 分钟 */
     public static final int SESSION_TIMEOUT_SECONDS = 30 * 60;
 
-    // ==================== 数据库字段长度约束 ====================
-    // 常量来源：sql/init.sql 中的 VARCHAR 定义。
-    // 放在这里是为了让 DTO 的 @Size 校验与数据库定义**有同一个真相来源** ——
-    // 若只写 @Size(max = 200) 而不写常量，数据库改成 300 时很容易漏改 Java 侧。
+    // ==================== 固定角色码（与 sql/init.sql 严格一致）====================
 
-    /** 文章标题最大长度 */
-    public static final int ARTICLE_TITLE_MAX_LENGTH = 200;
-    /** 文章摘要最大长度 */
-    public static final int ARTICLE_SUMMARY_MAX_LENGTH = 500;
-    /** 驳回意见 / 审核意见最大长度 */
-    public static final int AUDIT_OPINION_MAX_LENGTH = 500;
-    /** 封面图 URL 最大长度 */
-    public static final int COVER_IMAGE_MAX_LENGTH = 500;
-    /** 分类名最大长度 */
-    public static final int CATEGORY_NAME_MAX_LENGTH = 50;
-    /** 标签名最大长度 */
-    public static final int TAG_NAME_MAX_LENGTH = 30;
-
-    // ==================== 固定角色码 ====================
-    // 与 sql/init.sql 中 sys_role.role_code 的值严格一致。
-    // 用常量而不是散落字符串：拼错 "ROLE_ADMIN " 这种带空格的，编译器不会报错。
-
-    /** 超级管理员：拥有全部权限 */
+    /** 超级管理员 */
     public static final String ROLE_ADMIN = "ROLE_ADMIN";
-    /** 主编：拥有终审、发布、下架、归档权 */
+    /** 主编 */
     public static final String ROLE_CHIEF = "ROLE_CHIEF";
-    /** 编辑：拥有初审权 */
+    /** 编辑 */
     public static final String ROLE_EDITOR = "ROLE_EDITOR";
-    /** 投稿人：只能创建、编辑、提交自己的文章 */
+    /** 审核员 */
+    public static final String ROLE_AUDITOR = "ROLE_AUDITOR";
+    /** 投稿人 */
     public static final String ROLE_AUTHOR = "ROLE_AUTHOR";
+    /** 只读访客 */
+    public static final String ROLE_VIEWER = "ROLE_VIEWER";
 
-    // ==================== 分页 ====================
-    // 与 PageQuery 中的常量保持一致（此处冗余声明是为了让"非 Spring 组件"也能引用）
+    /** 注册后默认分配的角色编码 */
+    public static final String DEFAULT_ROLE_CODE = ROLE_AUTHOR;
 
-    /** 每页最大条数 */
-    public static final int PAGE_MAX_SIZE = 100;
-    /** 每页默认条数 */
-    public static final int PAGE_DEFAULT_SIZE = 10;
+    // ==================== 数据范围（与 sys_role.data_scope 一致）====================
+
+    /** 全部数据 */
+    public static final int DATA_SCOPE_ALL = 1;
+    /** 自定义数据 */
+    public static final int DATA_SCOPE_CUSTOM = 2;
+    /** 本部门数据 */
+    public static final int DATA_SCOPE_DEPT = 3;
+    /** 本部门及以下数据 */
+    public static final int DATA_SCOPE_DEPT_AND_CHILD = 4;
+    /** 仅本人数据 */
+    public static final int DATA_SCOPE_SELF = 5;
+
+    // ==================== 字段长度（与 DDL 同一真相来源）====================
+
+    /** 审批意见最大长度 */
+    public static final int AUDIT_OPINION_MAX_LENGTH = 500;
+    /** 申请理由最大长度 */
+    public static final int APPLY_REASON_MAX_LENGTH = 500;
+    /** 权限编码最大长度 */
+    public static final int PERMISSION_CODE_MAX_LENGTH = 100;
+
+    // ==================== 审计 ====================
+
+    /** 系统操作人 ID（无登录态时审计字段填 0，与团队工程一致） */
+    public static final Long SYSTEM_USER_ID = 0L;
+
+    // ==================== 安全策略（登录锁定 / 口令强度 / 导出上限）====================
+
+    /** 登录失败多少次后锁定账号 */
+    public static final int LOGIN_MAX_FAIL = 5;
+    /** 锁定时长（分钟） */
+    public static final int LOGIN_LOCK_MINUTES = 15;
+    /** 口令最小长度 */
+    public static final int PASSWORD_MIN_LENGTH = 8;
+    /** 口令最大长度 */
+    public static final int PASSWORD_MAX_LENGTH = 32;
+    /** 用户导出单次最大行数（防止一次导出把内存与响应打爆） */
+    public static final int USER_EXPORT_MAX_ROWS = 5000;
+    /** 在线用户列表最大条数（防止极端情况下列表过大） */
+    public static final int ONLINE_USER_MAX = 1000;
 }

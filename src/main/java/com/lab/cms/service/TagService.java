@@ -53,6 +53,23 @@ public interface TagService extends BaseService<CmsTag> {
     /** 编辑标签（改名）。 */
     void updateTag(Long id, TagSaveDTO dto, Long operatorId);
 
+    /**
+     * 启用 / 停用标签（<b>直接生效，不走审批</b>）。
+     *
+     * <p>来源：B 的 {@code TagService#changeStatus}，阶段 3-F 并入。
+     *
+     * <p>⚠️ 与 {@link CategoryService#submitStatusChange} 的处理方式不同：
+     * 分类走审批、标签直接生效。理由见实现类注释 ——
+     * 分类变更影响整棵树，标签只是一个扁平的名字集合，
+     * 且库里没有 {@code cms_tag_audit_log} 这张表。
+     *
+     * <p>⚠️ 停用不摘除已有绑定：已打标的文章仍显示该标签，
+     * 只是新文章不能再打（{@code requireTagsUsable} 会拦）。
+     *
+     * @param status {@code 0} 停用 / {@code 1} 启用，其它值 400
+     */
+    void changeStatus(Long id, Integer status, Long operatorId);
+
     /** 逻辑删除标签（仍被文章引用时拒绝）。 */
     void deleteTag(Long id, Long operatorId);
 
