@@ -111,6 +111,12 @@ const routes = [
         component: Placeholder,
         meta: { title: '标签管理', group: '内容管理', icon: 'PriceTag', permission: 'category:manage' }
       },
+      {
+        path: 'search',
+        name: 'ArticleSearch',
+        component: () => import('@/views/search/ArticleSearch.vue'),
+        meta: { title: '文章检索', group: '内容管理', icon: 'Search', permission: 'article:view' }
+      },
       // ---------------- 用户角色权限（成员C） ----------------
       {
         path: 'users',
@@ -128,14 +134,32 @@ const routes = [
       {
         path: 'logs/oper',
         name: 'OperLog',
-        component: Placeholder,
+        component: () => import('@/views/log/OperLog.vue'),
         meta: { title: '操作日志', group: '日志与统计', icon: 'Tickets', permission: 'log:view' }
+      },
+      {
+        path: 'logs/login',
+        name: 'LoginLog',
+        component: () => import('@/views/log/LoginLog.vue'),
+        meta: { title: '登录日志', group: '日志与统计', icon: 'User', permission: 'log:view' }
+      },
+      {
+        path: 'audit/alerts',
+        name: 'AuditAlert',
+        component: () => import('@/views/audit/AuditAlert.vue'),
+        meta: { title: '审计告警', group: '日志与统计', icon: 'Warning', permission: 'audit:handle' }
       },
       {
         path: 'reports',
         name: 'ReportView',
-        component: Placeholder,
-        meta: { title: '数据统计', group: '日志与统计', icon: 'DataLine', permission: 'report:view' }
+        component: () => import('@/views/report/ReportView.vue'),
+        meta: { title: '数据统计', group: '日志与统计', icon: 'PieChart', permission: 'report:view' }
+      },
+      {
+        path: 'export-tasks',
+        name: 'ExportTaskList',
+        component: () => import('@/views/export/ExportTaskList.vue'),
+        meta: { title: '导出任务', group: '日志与统计', icon: 'Download' }
       },
       // ---------------- 不进菜单的页面 ----------------
       {
