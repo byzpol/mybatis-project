@@ -337,11 +337,13 @@ const CATEGORY_OPTIONS = [
 
 <style scoped>
 .filter-title {
-  width: 200px;
+  /* 与 ArticleList 对齐：同一个产品里两个列表页的查询控件宽度必须一致，
+     否则来回切换时控件会"跳"一下 */
+  width: 220px;
 }
 
 .filter-select {
-  width: 132px;
+  width: 140px;
 }
 
 /* 队列提示：不是控件，跟在下拉后面做一个轻量说明 */

@@ -46,8 +46,8 @@ import { get, post, put, del } from '@/api/request'
  *      传驼峰（createTime）会被判"不支持排序"直接 400。
  *      这条 F06 实测确认过（`PageQuery` 第 229 行注释："白名单里写的是数据库列名"）。
  */
-export function pageArticles(params) {
-  return get('/articles', params)
+export function pageArticles(params, config) {
+  return get('/articles', params, config)
 }
 
 /**

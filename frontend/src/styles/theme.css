@@ -1,112 +1,127 @@
 /**
- * 全局主题与基础样式（F03）
+ * 全局主题与基础样式（F03 建，F09 重构视觉）
  *
- * 设计原则：**变量全部在 :root 收口，业务组件不写死颜色/圆角/阴影**。
- * 换主题色只需要改这一处的 --app-* 变量 + 对应的 --el-color-* 变量。
+ * 设计目标：**企业级后台的克制感** —— 不靠花哨动效和重色块取胜，
+ * 靠"层次、留白、字重、细节"四件事。参照的是 Linear / Stripe Dashboard 这一路
+ * 现代 SaaS 后台的做法，而不是 Element Plus 官方 demo 的观感。
  *
- * 为什么同时维护两套变量（--app-* 和 --el-color-*）：
- *   · --app-*   本项目自己的语义变量，用于布局骨架、自定义区块（.app-card 等）
- *   · --el-color-*  Element Plus 的变量。EP 的按钮/菜单/链接/标签全部读这些变量，
- *                  不覆盖它们就会出现"自己的卡片是主题蓝、EP 按钮还是默认蓝"的分裂感。
- *   两者取值必须一致，所以下面把它们写在一起，改的时候一眼能看到成对关系。
- *
- * ⚠️ 覆盖 EP 变量时必须连 light-N / dark-2 一起覆盖。
- *   EP 的 hover / disabled / 浅色底（el-tag light、el-button plain）用的都是 light-3/5/7/8/9，
- *   只改 --el-color-primary 的话，按钮 hover 会突然变回默认的 #409EFF 系。
- *   下面这组 light-N 是按 EP 自己的算法（与白色线性混合 N/10）算出来的，不是随手估的。
+ * 三条硬规矩（改样式前先读）：
+ *   ① 所有颜色/圆角/阴影只在 :root 收口，业务组件不写死十六进制。
+ *   ② 同时维护 --app-* 与 --el-color-*：EP 的按钮/菜单/标签读的是后者，
+ *      只改前者会出现"自己卡片是品牌蓝、EP 按钮还是默认蓝"的分裂。
+ *   ③ 覆盖 EP 主色必须连 light-3/5/7/8/9 与 dark-2 一起覆盖，
+ *      否则 hover / plain / disabled 会突然跳回 EP 默认色系。
+ *      下面这组值是按 EP 的算法（与白/黑线性混合）算出来的，不是估的。
  */
 
 /* ==========================================================================
-   一、主题变量
+   一、设计令牌
    ========================================================================== */
 :root {
-  /* ---------- 品牌色与语义色 ---------- */
-  --app-primary: #2f6fed; /* 沉稳蓝。不用 EP 默认的 #409EFF —— 那是"官方 demo"感最强的颜色 */
-  --app-success: #2e9e5b;
-  --app-warning: #d98b16;
-  --app-danger: #d64545;
-  --app-info: #7a8699;
+  /* ---------- 品牌色 ---------- */
+  /* #2563eb 比 EP 默认 #409eff 更沉、比旧版 #2f6fed 更饱和，
+     在深色侧边栏与浅色内容区之间都能立住 */
+  --app-primary: #2563eb;
+  --app-primary-hover: #1d4ed8;
+  --app-primary-soft: #eff4ff; /* 选中底、浅色标签底 */
 
-  /* ---------- 中性色阶 ---------- */
-  --app-text-1: #1f2733; /* 主文字：标题、关键数值 */
-  --app-text-2: #5b6675; /* 次文字：正文、表格单元格 */
-  --app-text-3: #8b95a5; /* 辅助文字：说明、占位、时间戳 */
+  /* ---------- 语义色 ---------- */
+  --app-success: #16a34a;
+  --app-warning: #d97706;
+  --app-danger: #dc2626;
+  --app-info: #667085;
 
-  --app-bg-page: #f5f7fa; /* 页面底色（内容区） */
-  --app-bg-card: #ffffff; /* 卡片/表格底色 */
-  --app-border: #e6eaf0; /* 分隔线、边框 */
+  /* ---------- 中性色阶（灰阶偏冷，和蓝色主色同一色温） ---------- */
+  --app-text-1: #101828; /* 标题、关键数值 */
+  --app-text-2: #475467; /* 正文、表格单元格 */
+  --app-text-3: #98a2b3; /* 说明、时间戳、占位 */
+
+  --app-bg-page: #f6f8fb; /* 内容区底色 */
+  --app-bg-card: #ffffff; /* 卡片/表格底 */
+  --app-bg-subtle: #f9fafc; /* 表头、次级区块 */
+  --app-border: #e9edf5; /* 常规边框 */
+  --app-border-strong: #d8dfeb; /* 输入框、需要强调的分隔 */
 
   /* ---------- 形状与阴影 ---------- */
-  --app-radius: 8px;
-  --app-radius-sm: 6px;
-  --app-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 12px rgba(16, 24, 40, 0.06);
-  --app-shadow-pop: 0 4px 16px rgba(16, 24, 40, 0.12);
+  --app-radius: 12px; /* 卡片 */
+  --app-radius-sm: 8px; /* 按钮、输入框、标签 */
+  --app-radius-xs: 6px;
+
+  /* 双层阴影：一层贴边定轮廓，一层大扩散做浮起感。
+     单层阴影要么看不见，要么像贴纸 */
+  --app-shadow-card:
+    0 1px 2px rgba(16, 24, 40, 0.04), 0 12px 32px -12px rgba(16, 24, 40, 0.1);
+  --app-shadow-pop:
+    0 4px 8px -4px rgba(16, 24, 40, 0.08), 0 16px 40px -8px rgba(16, 24, 40, 0.16);
+  --app-shadow-focus: 0 0 0 3px rgba(37, 99, 235, 0.12);
 
   /* ---------- 侧边栏（深色） ---------- */
-  --app-sidebar-bg: #1f2733;
-  --app-sidebar-text: #c3cbd8;
-  --app-sidebar-active: #2f6fed;
+  --app-sidebar-bg: #0f1523;
+  --app-sidebar-bg-2: #151d2e; /* 渐变终点，避免整块死黑 */
+  --app-sidebar-text: #9aa7bd;
+  --app-sidebar-text-active: #ffffff;
+  --app-sidebar-active: #2563eb;
   --app-sidebar-hover-bg: rgba(255, 255, 255, 0.06);
-  --app-sidebar-border: rgba(255, 255, 255, 0.08);
+  --app-sidebar-border: rgba(255, 255, 255, 0.07);
 
-  /* ---------- 布局尺寸（Sidebar / Navbar 组件与这里保持一致） ---------- */
-  --app-sidebar-width: 220px;
-  --app-sidebar-collapsed-width: 64px;
-  --app-navbar-height: 56px;
+  /* ---------- 布局尺寸 ---------- */
+  --app-sidebar-width: 232px;
+  --app-sidebar-collapsed-width: 68px;
+  --app-navbar-height: 60px;
 
   /* ---------- 动效 ---------- */
-  --app-transition: 200ms ease;
+  --app-transition: 200ms cubic-bezier(0.4, 0, 0.2, 1);
 
   /* ======================================================================
-     二、覆盖 Element Plus 变量，让 EP 组件跟着主题走
+     二、覆盖 Element Plus 变量
      ====================================================================== */
 
-  /* primary #2f6fed */
-  --el-color-primary: #2f6fed;
-  --el-color-primary-light-3: #6d9af2;
-  --el-color-primary-light-5: #97b7f6;
-  --el-color-primary-light-7: #c1d4fa;
-  --el-color-primary-light-8: #d5e2fb;
-  --el-color-primary-light-9: #eaf1fd;
-  --el-color-primary-dark-2: #2659be;
+  /* primary #2563eb */
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #6692f1;
+  --el-color-primary-light-5: #88b1f5;
+  --el-color-primary-light-7: #bdd0f9;
+  --el-color-primary-light-8: #d3dffb;
+  --el-color-primary-light-9: #e9effd;
+  --el-color-primary-dark-2: #1e4fbc;
 
-  /* success #2e9e5b */
-  --el-color-success: #2e9e5b;
-  --el-color-success-light-3: #6dbb8c;
-  --el-color-success-light-5: #96cead;
-  --el-color-success-light-7: #c0e2ce;
-  --el-color-success-light-8: #d5ecde;
-  --el-color-success-light-9: #eaf5ef;
-  --el-color-success-dark-2: #257e49;
+  /* success #16a34a */
+  --el-color-success: #16a34a;
+  --el-color-success-light-3: #5cbe80;
+  --el-color-success-light-5: #8bd1a5;
+  --el-color-success-light-7: #b9e3c9;
+  --el-color-success-light-8: #d0eddb;
+  --el-color-success-light-9: #e8f6ed;
+  --el-color-success-dark-2: #12823b;
 
-  /* warning #d98b16 */
-  --el-color-warning: #d98b16;
-  --el-color-warning-light-3: #e4ae5c;
-  --el-color-warning-light-5: #ecc58a;
-  --el-color-warning-light-7: #f4dcb9;
-  --el-color-warning-light-8: #f7e8d0;
-  --el-color-warning-light-9: #fbf3e8;
-  --el-color-warning-dark-2: #ae6f12;
+  /* warning #d97706 */
+  --el-color-warning: #d97706;
+  --el-color-warning-light-3: #e4a051;
+  --el-color-warning-light-5: #ecbb83;
+  --el-color-warning-light-7: #f4d6b4;
+  --el-color-warning-light-8: #f7e4cd;
+  --el-color-warning-light-9: #fbf1e6;
+  --el-color-warning-dark-2: #ae5f05;
 
-  /* danger #d64545 */
-  --el-color-danger: #d64545;
-  --el-color-danger-light-3: #e27d7d;
-  --el-color-danger-light-5: #eaa2a2;
-  --el-color-danger-light-7: #f3c7c7;
-  --el-color-danger-light-8: #f7dada;
-  --el-color-danger-light-9: #fbecec;
-  --el-color-danger-dark-2: #ab3737;
+  /* danger #dc2626 */
+  --el-color-danger: #dc2626;
+  --el-color-danger-light-3: #e76767;
+  --el-color-danger-light-5: #ee9292;
+  --el-color-danger-light-7: #f5bebe;
+  --el-color-danger-light-8: #f8d3d3;
+  --el-color-danger-light-9: #fce9e9;
+  --el-color-danger-dark-2: #b01e1e;
 
-  /* info #7a8699 */
-  --el-color-info: #7a8699;
-  --el-color-info-light-3: #a2aab8;
-  --el-color-info-light-5: #bcc2cc;
-  --el-color-info-light-7: #d7dbe0;
-  --el-color-info-light-8: #e4e7eb;
-  --el-color-info-light-9: #f2f3f5;
-  --el-color-info-dark-2: #626b7a;
+  /* info #667085 */
+  --el-color-info: #667085;
+  --el-color-info-light-3: #949baa;
+  --el-color-info-light-5: #b3b8c2;
+  --el-color-info-light-7: #d1d4da;
+  --el-color-info-light-8: #e0e2e7;
+  --el-color-info-light-9: #f0f1f3;
+  --el-color-info-dark-2: #525a6a;
 
-  /* 文字与边框也跟着走，否则表格里的默认灰与我们的中性色阶不一致 */
+  /* 文字与边框跟着走，否则表格默认灰与本项目中性色阶不一致 */
   --el-text-color-primary: var(--app-text-1);
   --el-text-color-regular: var(--app-text-2);
   --el-text-color-secondary: var(--app-text-3);
@@ -114,14 +129,18 @@
   --el-border-color: var(--app-border);
   --el-border-color-light: var(--app-border);
   --el-border-color-lighter: var(--app-border);
+  --el-border-color-hover: var(--app-border-strong);
   --el-fill-color-blank: var(--app-bg-card);
   --el-bg-color-page: var(--app-bg-page);
 
   --el-border-radius-base: var(--app-radius-sm);
-  --el-border-radius-small: var(--app-radius-sm);
+  --el-border-radius-small: var(--app-radius-xs);
 
-  --el-font-family: 'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'Helvetica Neue',
-    Helvetica, Arial, sans-serif;
+  --el-font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei',
+    'Hiragino Sans GB', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+
+  /* 卡片/弹窗统一走自己的阴影 */
+  --el-box-shadow-light: var(--app-shadow-card);
 }
 
 /* ==========================================================================
@@ -144,29 +163,45 @@ body {
   font-size: 14px;
   color: var(--app-text-1);
   background-color: var(--app-bg-page);
-  /* 抗锯齿：Windows 上默认渲染的字偏粗，这两行让它接近设计稿 */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* 等宽数字：表格里的 ID、数量、时间不会因为字符宽度不同而左右跳 */
+  font-variant-numeric: tabular-nums;
 }
 
 a {
   color: var(--app-primary);
   text-decoration: none;
+  transition: color var(--app-transition);
 }
 
-/* 滚动条：默认的 Windows 滚动条太宽太重，和后台的克制风格不搭 */
+a:hover {
+  color: var(--app-primary-hover);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  color: var(--app-text-1);
+  font-weight: 600;
+}
+
+/* 滚动条：默认 Windows 滚动条太宽太重，和克制风格不搭 */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background-color: rgba(31, 39, 51, 0.18);
-  border-radius: 4px;
+  background-color: rgba(16, 24, 40, 0.16);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(31, 39, 51, 0.3);
+  background-color: rgba(16, 24, 40, 0.28);
 }
 
 ::-webkit-scrollbar-track {
@@ -177,9 +212,9 @@ a {
    四、通用业务类
    ========================================================================== */
 
-/* 白色卡片：页面里的每个内容区块都用它包一层，统一圆角/阴影/内边距 */
+/* 白色卡片：页面里每个内容区块包一层，统一圆角/阴影/内边距 */
 .app-card {
-  padding: 20px;
+  padding: 24px;
   background-color: var(--app-bg-card);
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius);
@@ -190,12 +225,13 @@ a {
   margin-top: 16px;
 }
 
-/* 页面标题区：左侧标题+副标题，右侧操作按钮，两端对齐 */
+/* 页面标题区：左标题+副标题，右操作按钮 */
 .page-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 16px;
+  gap: 16px;
+  margin-bottom: 20px;
 }
 
 .page-header__left {
@@ -204,14 +240,15 @@ a {
 
 .page-header__title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 28px;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 30px;
+  letter-spacing: -0.2px;
   color: var(--app-text-1);
 }
 
 .page-header__desc {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   font-size: 13px;
   line-height: 20px;
   color: var(--app-text-3);
@@ -222,16 +259,93 @@ a {
   flex-shrink: 0;
   gap: 8px;
   align-items: center;
+  padding-top: 4px;
 }
 
-/* 查询条件区：放在 .app-card 里面或单独一块，不写死宽度，由业务自己排 */
+/* ---------- KPI 概览卡（F09 新增） ---------- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 1100px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stat-card {
+  position: relative;
+  padding: 18px 20px;
+  overflow: hidden;
+  background-color: var(--app-bg-card);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow-card);
+  transition: transform var(--app-transition), box-shadow var(--app-transition);
+}
+
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--app-shadow-pop);
+}
+
+.stat-card__label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--app-text-3);
+}
+
+.stat-card__value {
+  margin-top: 8px;
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.5px;
+  color: var(--app-text-1);
+}
+
+.stat-card__unit {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--app-text-3);
+}
+
+/* 卡片右上角的图标底托：给纯数字卡片一点视觉落点 */
+.stat-card__icon {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  font-size: 18px;
+  color: var(--accent, var(--app-primary));
+  background-color: var(--accent-soft, var(--app-primary-soft));
+  border-radius: 10px;
+}
+
+/* ---------- 查询条件区 ---------- */
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  padding-bottom: 16px;
-  margin-bottom: 16px;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
   border-bottom: 1px solid var(--app-border);
 }
 
@@ -241,12 +355,19 @@ a {
   margin-left: auto; /* 查询/重置按钮永远靠右 */
 }
 
-/* 表格上方的工具栏（新增、批量操作） */
+/* ---------- 表格上方工具条 ---------- */
 .table-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.table-toolbar__left {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text-1);
 }
 
 .table-toolbar__right {
@@ -254,57 +375,209 @@ a {
   gap: 8px;
 }
 
+/* ---------- 空状态 ---------- */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 0;
+  color: var(--app-text-3);
+}
+
+.empty-state__title {
+  font-size: 14px;
+  color: var(--app-text-2);
+}
+
+.empty-state__desc {
+  font-size: 13px;
+  color: var(--app-text-3);
+}
+
+/* ---------- 描述型信息行（详情页/资料卡复用） ---------- */
+.meta-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 14px 24px;
+  font-size: 14px;
+}
+
+.meta-list__label {
+  color: var(--app-text-3);
+}
+
+.meta-list__value {
+  color: var(--app-text-1);
+  word-break: break-all;
+}
+
 /* ==========================================================================
    五、Element Plus 局部微调
    ========================================================================== */
 
-/* 表格：表头背景用页面底色，与卡片白底形成层次，避免整片死白 */
-.el-table th.el-table__cell {
-  font-weight: 600;
-  color: var(--app-text-1);
-  background-color: var(--app-bg-page) !important;
-}
-
+/* ---------- 表格 ---------- */
 .el-table {
   --el-table-border-color: var(--app-border);
-  --el-table-header-text-color: var(--app-text-1);
+  --el-table-header-text-color: var(--app-text-3);
   --el-table-text-color: var(--app-text-2);
+  --el-table-row-hover-bg-color: #f7f9ff;
+  font-size: 13.5px;
 }
 
-/* 卡片：EP 默认阴影偏重，换成我们更轻的一档 */
+.el-table th.el-table__cell {
+  height: 44px;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--app-text-3);
+  /* 表头用极浅灰，和卡片白底形成层次，又不至于像另一块卡片 */
+  background-color: var(--app-bg-subtle) !important;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.el-table td.el-table__cell {
+  height: 54px;
+  padding: 0;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.el-table__inner-wrapper::before {
+  /* EP 会在表格底部画一条 1px 的伪元素线，和卡片圆角打架 */
+  display: none;
+}
+
+.el-table .cell {
+  padding: 0 14px;
+  line-height: 1.5;
+}
+
+/* ---------- 按钮 ---------- */
+.el-button {
+  font-weight: 500;
+  border-radius: var(--app-radius-sm);
+  transition: all var(--app-transition);
+}
+
+.el-button--primary {
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.24);
+}
+
+.el-button--primary:hover {
+  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.4);
+}
+
+.el-button.is-link {
+  font-weight: 500;
+}
+
+/* ---------- 输入框 ---------- */
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  border-radius: var(--app-radius-sm);
+  box-shadow: 0 0 0 1px var(--app-border-strong) inset;
+  transition: box-shadow var(--app-transition);
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px #b9c4d6 inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--app-primary) inset, var(--app-shadow-focus);
+}
+
+/* ---------- 日期区间选择器 ----------
+   EP 的 daterange 默认宽 350px，实测渲染成 430px，放进查询条里会把整行撑开、
+   和别的下拉对不齐。只写 width 盖不住（EP 用 CSS 变量控制，且它的规则后加载），
+   必须同时压变量和 width，而且都要 !important。 */
+.el-date-editor--daterange,
+.el-date-editor--timerange {
+  width: 260px !important;
+  --el-date-editor-daterange-width: 260px !important;
+  --el-date-editor-width: 260px !important;
+}
+
+/* ---------- 卡片 ---------- */
 .el-card {
   border-color: var(--app-border);
   border-radius: var(--app-radius);
   box-shadow: var(--app-shadow-card) !important;
 }
 
-.el-button {
+/* ---------- 表单 ---------- */
+.el-form-item__label {
+  font-size: 13px;
+  color: var(--app-text-2);
+}
+
+/* ---------- 标签：胶囊化 + 更细的边 ---------- */
+.el-tag {
+  font-weight: 500;
+  border-radius: 999px;
+}
+
+/* ---------- 弹窗 ---------- */
+.el-dialog {
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow-pop);
+}
+
+.el-dialog__header {
+  padding: 20px 24px 0;
+}
+
+.el-dialog__body {
+  padding: 20px 24px;
+}
+
+.el-dialog__footer {
+  padding: 0 24px 20px;
+}
+
+/* ---------- 分页 ---------- */
+.el-pagination {
+  --el-pagination-button-bg-color: transparent;
+  justify-content: flex-end;
+  padding-top: 18px;
   font-weight: 500;
 }
 
-/* 表单标签对齐与间距，避免默认样式下表单显得松散 */
-.el-form-item__label {
-  color: var(--app-text-2);
+.el-pagination.is-background .el-pager li {
+  border-radius: var(--app-radius-xs);
+}
+
+/* ---------- 下拉面板 ---------- */
+.el-dropdown__popper,
+.el-popper.is-light {
+  border-radius: var(--app-radius-sm) !important;
+  box-shadow: var(--app-shadow-pop) !important;
 }
 
 /* ==========================================================================
    六、路由切换过渡（AppLayout 的 <router-view> 用）
    ==========================================================================
-   淡入 + 轻微上移。不用缩放/翻转这类"花哨"动画 ——
-   后台系统的动效原则是"让用户感知到内容换了"，而不是"让用户注意到动画"。
-   过渡时长与 --app-transition 一致。
+   淡入 + 轻微上移。后台的动效原则是"让用户感知到内容换了"，
+   而不是"让用户注意到动画"。
 */
-.fade-slide-enter-active,
+.fade-slide-enter-active {
+  transition: opacity 240ms ease, transform 240ms ease;
+}
+
 .fade-slide-leave-active {
-  transition: opacity var(--app-transition), transform var(--app-transition);
+  transition: opacity 140ms ease, transform 140ms ease;
 }
 
 .fade-slide-enter-from {
   opacity: 0;
-  transform: translateY(8px);
+  transform: translateY(10px);
 }
 
 .fade-slide-leave-to {
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translateY(-6px);
 }

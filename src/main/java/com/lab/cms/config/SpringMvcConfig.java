@@ -162,23 +162,23 @@ public class SpringMvcConfig implements WebMvcConfigurer {
         // 免登录页
         registry.addViewController("/login").setViewName("forward:/index.html");
 
-        // 文章域（成员A）
+        // 文章域（成员A）：列表 / 我的投稿 / 待我审核 / 写 / 编辑 / 详情
         registry.addViewController("/articles/**").setViewName("forward:/index.html");
 
-        // 内容域（成员B）
-        registry.addViewController("/categories").setViewName("forward:/index.html");
-        registry.addViewController("/tags").setViewName("forward:/index.html");
-
-        // 用户与权限（成员C）
-        registry.addViewController("/users").setViewName("forward:/index.html");
-        registry.addViewController("/roles").setViewName("forward:/index.html");
-
-        // 日志与统计（成员D）
-        registry.addViewController("/logs/**").setViewName("forward:/index.html");
-        registry.addViewController("/reports").setViewName("forward:/index.html");
-
-        // 个人信息（A，F08）与错误页
+        // 个人信息（A，F08）
         registry.addViewController("/profile").setViewName("forward:/index.html");
+
+        // 错误页
         registry.addViewController("/403").setViewName("forward:/index.html");
+
+        /*
+         * 这里原本还登记了 /categories、/tags（成员B）、/users、/roles（成员C）、
+         * /logs/**、/reports（成员D）。前端把那些占位路由撤掉之后，
+         * 这些 fallback 已无对应页面，一并移除 —— 两边登记必须一致，
+         * 否则会出现"前端没这个页面、后端却把它 forward 成 index.html，
+         * 于是显示一个空白布局"的假 200。
+         *
+         * B/C/D 接自己的模块时：前端加回路由的同时，在这里补一行。
+         */
     }
 }

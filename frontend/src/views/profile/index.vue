@@ -27,56 +27,43 @@
       </div>
     </div>
 
-    <el-row :gutter="16">
+    <el-row :gutter="20">
       <!-- ---------------- 左：账号信息 ---------------- -->
       <el-col :xs="24" :md="9">
         <div class="app-card profile__card">
+          <!-- 身份区居中：头像 + 昵称 + 账号 + 角色标签。
+               不用 el-descriptions（带边框的表格感太重），资料改用 .meta-list -->
           <div class="profile__identity">
-            <el-avatar :size="64" class="profile__avatar">{{ userStore.avatarText }}</el-avatar>
-            <div class="profile__identity-text">
-              <div class="profile__nickname">
-                {{ userStore.nickname }}
-                <el-tag v-if="userStore.isSuperAdmin" type="danger" size="small" effect="plain">
-                  超级管理员
-                </el-tag>
-              </div>
-              <div class="profile__username">@{{ info.username || '—' }}</div>
+            <el-avatar :size="72" class="profile__avatar">{{ userStore.avatarText }}</el-avatar>
+            <div class="profile__nickname">{{ userStore.nickname || '未命名用户' }}</div>
+            <div class="profile__username">@{{ info.username || '—' }}</div>
+            <div class="profile__tags">
+              <el-tag v-for="r in roleLabels" :key="r" size="small" effect="light">
+                {{ r }}
+              </el-tag>
+              <el-tag v-if="userStore.isSuperAdmin" type="danger" size="small" effect="light">
+                超级管理员
+              </el-tag>
             </div>
           </div>
 
-          <el-divider />
+          <div class="profile__divider"></div>
 
-          <el-descriptions :column="1" size="small" border>
-            <el-descriptions-item label="用户名">
-              {{ info.username || '—' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="昵称">
-              {{ info.nickname || '—' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="所属部门">
-              {{ info.deptName || '—' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="角色">
-              <template v-if="roleLabels.length">
-                <el-tag
-                  v-for="r in roleLabels"
-                  :key="r"
-                  size="small"
-                  class="profile__role-tag"
-                >
-                  {{ r }}
-                </el-tag>
-              </template>
-              <span v-else>—</span>
-            </el-descriptions-item>
-            <el-descriptions-item label="数据范围">
-              {{ info.dataScopeDesc || '—' }}
-            </el-descriptions-item>
-          </el-descriptions>
+          <div class="meta-list">
+            <div class="meta-list__label">用户名</div>
+            <div class="meta-list__value">{{ info.username || '—' }}</div>
 
-          <p class="profile__hint">
-            昵称、头像由管理员在「用户管理」里维护；本页只支持修改密码。
-          </p>
+            <div class="meta-list__label">所属部门</div>
+            <div class="meta-list__value">{{ info.deptName || '—' }}</div>
+
+            <div class="meta-list__label">数据范围</div>
+            <div class="meta-list__value">{{ info.dataScopeDesc || '—' }}</div>
+
+            <div class="meta-list__label">权限数</div>
+            <div class="meta-list__value">{{ (info.permissions || []).length }} 项</div>
+          </div>
+
+          <p class="profile__hint">昵称与头像由管理员统一维护，本页只支持修改登录密码。</p>
         </div>
       </el-col>
 
@@ -88,11 +75,13 @@
             密码需 8~32 位，同时包含字母与数字；不能是常见弱口令，也不能包含用户名。
           </p>
 
+          <!-- label 放上方而不是左侧：三个密码框的名字长度不一（原密码 / 确认新密码），
+               左对齐时输入框起止位置会错位，视觉上很乱 -->
           <el-form
             ref="formRef"
             :model="form"
             :rules="rules"
-            label-width="96px"
+            label-position="top"
             class="profile__form"
             @submit.prevent="handleSubmit"
           >
@@ -128,11 +117,7 @@
             </el-form-item>
 
             <el-form-item>
-              <el-button
-                type="primary"
-                :loading="loading"
-                @click="handleSubmit"
-              >
+              <el-button type="primary" :loading="loading" @click="handleSubmit">
                 {{ loading ? '提交中...' : '确认修改' }}
               </el-button>
               <el-button :disabled="loading" @click="resetForm">重 置</el-button>
@@ -280,31 +265,30 @@ async function handleSubmit() {
 }
 
 /* ---------------- 左：身份区 ---------------- */
+/* 居中竖排而不是左对齐横排：这块是"名片"，居中更像名片；
+   左对齐横排会让下面的资料列表看起来像表单的延续 */
 .profile__identity {
   display: flex;
-  gap: 16px;
+  flex-direction: column;
   align-items: center;
-  padding: 4px 0 8px;
+  padding: 12px 0 22px;
+  text-align: center;
 }
 
 .profile__avatar {
-  flex: 0 0 auto;
-  font-size: 26px;
+  font-size: 28px;
   font-weight: 600;
   color: #fff;
-  background-color: var(--app-primary);
-}
-
-.profile__identity-text {
-  min-width: 0;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 60%, #1d4ed8 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 8px 20px -6px rgba(37, 99, 235, 0.55);
 }
 
 .profile__nickname {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+  margin-top: 14px;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 650;
   color: var(--app-text-1);
 }
 
@@ -314,51 +298,45 @@ async function handleSubmit() {
   color: var(--app-text-3);
 }
 
-.profile__role-tag {
-  margin-right: 6px;
-  margin-bottom: 4px;
+.profile__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.profile__divider {
+  height: 1px;
+  margin: 0 0 18px;
+  background-color: var(--app-border);
 }
 
 .profile__hint {
-  margin: 16px 0 0;
+  padding-top: 16px;
+  margin: 20px 0 0;
   font-size: 12px;
   line-height: 1.7;
   color: var(--app-text-3);
+  border-top: 1px dashed var(--app-border);
 }
 
 /* ---------------- 右：表单区 ---------------- */
 .profile__section-title {
   margin: 0 0 6px;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 650;
   color: var(--app-text-1);
 }
 
 .profile__section-desc {
-  margin: 0 0 20px;
-  font-size: 12px;
+  margin: 0 0 22px;
+  font-size: 12.5px;
   line-height: 1.7;
   color: var(--app-text-3);
 }
 
 .profile__form {
   max-width: 460px;
-}
-
-/* 窄屏：表单标签收到上方，避免 96px 标签把输入框挤没 */
-@media (max-width: 900px) {
-  .profile__form :deep(.el-form-item__label) {
-    width: auto !important;
-    margin-bottom: 4px;
-  }
-
-  .profile__form :deep(.el-form-item) {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .profile__form :deep(.el-form-item__content) {
-    width: 100%;
-  }
 }
 </style>

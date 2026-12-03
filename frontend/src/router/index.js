@@ -33,10 +33,15 @@ import { useUserStore } from '@/store/user'
  *    最终以哪套为准属于需要定的事，**在定下来之前，前端一律跟随库表**。
  */
 
-// 尚未实现的模块统一走这个占位页（F06 已把文章域 3 个菜单页换成真实页面；
-// F08 已把个人信息页换成真实页面。
-// 剩下的分类/标签/用户/角色/日志/报表归成员B/C/D，S09~S16 之后再逐个替换）
-const Placeholder = () => import('@/views/placeholder/index.vue')
+/*
+ * 占位页说明
+ * ---
+ * F03 建路由表时，未交付的模块都指向 views/placeholder/index.vue。
+ * 现在 A 负责的文章域（列表/我的投稿/待我审核 + 写/编辑/详情）与个人信息页
+ * 都已是真实页面，且"别人模块"的占位路由已移除，
+ * 所以这里不再需要 Placeholder 常量。
+ * 文件本身保留在 views/placeholder/ 下 —— B/C/D 接自己的模块时可以直接复用。
+ */
 
 const routes = [
   {
@@ -99,45 +104,18 @@ const routes = [
         component: () => import('@/views/article/ArticleDetail.vue'),
         meta: { title: '文章详情', hidden: true, permission: 'article:view' }
       },
-      // ---------------- 内容分类与标签（成员B） ----------------
-      {
-        path: 'categories',
-        name: 'CategoryManage',
-        component: Placeholder,
-        meta: { title: '分类管理', group: '内容管理', icon: 'Files', permission: 'category:manage' }
-      },
-      {
-        path: 'tags',
-        name: 'TagManage',
-        component: Placeholder,
-        meta: { title: '标签管理', group: '内容管理', icon: 'PriceTag', permission: 'category:manage' }
-      },
-      // ---------------- 用户角色权限（成员C） ----------------
-      {
-        path: 'users',
-        name: 'UserManage',
-        component: Placeholder,
-        meta: { title: '用户管理', group: '用户与权限', icon: 'User', permission: 'user:manage' }
-      },
-      {
-        path: 'roles',
-        name: 'RoleManage',
-        component: Placeholder,
-        meta: { title: '角色权限', group: '用户与权限', icon: 'Key', permission: 'role:manage' }
-      },
-      // ---------------- 日志与统计（成员D） ----------------
-      {
-        path: 'logs/oper',
-        name: 'OperLog',
-        component: Placeholder,
-        meta: { title: '操作日志', group: '日志与统计', icon: 'Tickets', permission: 'log:view' }
-      },
-      {
-        path: 'reports',
-        name: 'ReportView',
-        component: Placeholder,
-        meta: { title: '数据统计', group: '日志与统计', icon: 'DataLine', permission: 'report:view' }
-      },
+      /*
+       * ⚠️ 这里曾经挂着 6 条「别人模块」的占位路由：
+       *    categories / tags（成员B）· users / roles（成员C）· logs/oper / reports（成员D）
+       * 它们指向 Placeholder，点进去是空白页 —— 对"A 的交付"而言是噪声：
+       * 既不能演示，又让人误以为这些功能已经做完。
+       *
+       * 按"谁负责就展示谁"的原则已移除。B/C/D 交付各自前端时，
+       * 把自己那条路由加回来即可，结构不用改（Sidebar 会自动多出一个分组标题）。
+       *
+       * 加回来时记得同步改后端 SpringMvcConfig#addViewControllers，
+       * 否则那个页面按 F5 会 404（见 docs/F07-前端开发约定.md §3.3）。
+       */
       // ---------------- 不进菜单的页面 ----------------
       {
         path: 'profile',
