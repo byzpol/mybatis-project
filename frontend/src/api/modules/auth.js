@@ -1,4 +1,4 @@
-import { get, post } from '@/api/request'
+import { get, post, put } from '@/api/request'
 
 /**
  * 认证接口（成员A 公共基础设施）
@@ -62,4 +62,34 @@ export function logout() {
  */
 export function getCurrentUser(config = { silent: true }) {
   return get('/auth/me', null, config)
+}
+
+/**
+ * 修改自己的密码
+ * PUT /api/v1/auth/password
+ *
+ * 后端链路：`AuthController#changePassword` → `AuthServiceImpl#changePassword`
+ *
+ * 校验顺序（前端要按同一套先校验，否则"前端放行、后端 400"）：
+ *   ① 原密码必须正确 → `PASSWORD_ERROR` "原密码不正确"
+ *   ② 新密码不能与原密码相同 → `PARAM_ERROR` "新密码不能与原密码相同"
+ *   ③ 新密码强度 `PasswordPolicyService.validate()` → `PASSWORD_WEAK(13026)`：
+ *      · 长度 8~32
+ *      · 必须同时包含字母与数字
+ *      · 不能是内置 24 条弱口令之一
+ *      · 不能包含用户名（用户名长度 ≥3 时比对）
+ *      · 不能是"全同一字符"或"连续递增/递减"
+ *      · 不能含空格，只能可见 ASCII（0x21~0x7E）
+ *
+ * ⚠️ 成功后后端**不会**让 Session 失效，只返回 message「密码修改成功，请重新登录」。
+ *    调用方必须自己调 `userStore.logout()` —— 否则用户会用旧会话一直逛下去，
+ *    直到下次登录才发现密码已经变了。
+ *
+ * @param {{oldPassword:string, newPassword:string}} data
+ *        ⚠️ 字段名是 oldPassword / newPassword（`PasswordChangeDTO`），
+ *        不是 oldPwd / newPwd，也不是 confirmPassword（确认密码只在前端校验，不传后端）。
+ * @returns {Promise<void>}
+ */
+export function changePassword(data) {
+  return put('/auth/password', data)
 }

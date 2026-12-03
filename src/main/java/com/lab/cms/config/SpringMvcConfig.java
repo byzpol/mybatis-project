@@ -17,6 +17,8 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
+import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.List;
@@ -94,5 +96,89 @@ public class SpringMvcConfig implements WebMvcConfigurer {
                         "/error",
                         "/favicon.ico"
                 );
+    }
+
+    /**
+     * 静态资源映射（F01 计划要加、一直没落地的那一段）。
+     *
+     * <h3>为什么必须手写</h3>
+     * <p>本类上有 {@code @EnableWebMvc} —— 它会把 SpringBoot/Spring 的默认静态资源
+     * 处理整段关掉（{@code WebMvcAutoConfigurationAdapter#addResourceHandlers} 不再生效）。
+     * 而 {@code ServletContainersInitConfig#getServletMappings()} 又把 DispatcherServlet
+     * 映射到 {@code "/"}，于是<b>所有请求都进 Handler 查找</b>：
+     * <ul>
+     *   <li>{@code /cms-mis/} 与 {@code /cms-mis/index.html} → 没有对应 Controller → 404</li>
+     *   <li>{@code /cms-mis/assets/*.js} → 同上 → 404</li>
+     * </ul>
+     * 症状就是"war 部署成功、接口能调、但浏览器打开是 404"。
+     * 之前的 war 里确实带 {@code index.html} 和 {@code assets/}，但没人访问得到。
+     *
+     * <h3>为什么只列这两个前缀、不使用 {@code addResourceHandler("/**")}</h3>
+     * <p>{@code /**} 会把 {@code /api/**} 也一起吃进去，导致
+     * "不存在的接口"从统一 JSON 404 变成静态资源 404 页面 ——
+     * 那是 {@code throwExceptionIfNoHandlerFound(true)} + GlobalExceptionHandler
+     * 特意做出来的统一响应，不能被静态资源兜底破坏。
+     */
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        // 前端构建产物：vite build 的 outDir 就是 src/main/webapp，打进 war 后位于 context 根
+        registry.addResourceHandler("/assets/**")
+                .addResourceLocations("/assets/")
+                .setCachePeriod(3600);
+
+        // 单页入口本体。addResourceLocations 写 "/" 而不是 "/index.html"：
+        // 前者按"context 根目录 + 请求路径"解析，后者在部分 Servlet 容器里会被当成目录而失效。
+        registry.addResourceHandler("/index.html")
+                .addResourceLocations("/");
+
+        registry.addResourceHandler("/favicon.ico")
+                .addResourceLocations("/");
+    }
+
+    /**
+     * 前端 history 路由的 fallback。
+     *
+     * <h3>为什么需要</h3>
+     * <p>路由用的是 {@code createWebHistory}（不是 hash 模式），URL 是干净的
+     * {@code /cms-mis/articles/list}。但用户按 F5 刷新时，浏览器真的会去请求
+     * {@code /cms-mis/articles/list} —— 这个路径在后端没有 Controller，
+     * 不配 fallback 就是 404。
+     *
+     * <h3>为什么逐个列、不用 {@code /**} 一把兜</h3>
+     * <p>同 {@code addResourceHandlers}：{@code /**} 会把不存在的 {@code /api/**}
+     * 也转发到 index.html，前端拿到一段 HTML 却以为是 JSON，报错信息会变得莫名其妙。
+     * 这里只列 {@code router/index.js} 里真实存在的页面路由，新增页面时同步加一行。
+     *
+     * <h3>与 {@code throwExceptionIfNoHandlerFound(true)} 的关系</h3>
+     * <p>注册在 ViewController 上的路径会先被匹配到，不会再抛
+     * {@code NoHandlerFoundException}；没注册的未知路径仍然走
+     * GlobalExceptionHandler 的统一 JSON 404 —— 两种行为并存，互不干扰。
+     */
+    @Override
+    public void addViewControllers(ViewControllerRegistry registry) {
+        // 根路径：浏览器输 http://host:8080/cms-mis/ 时落到这里
+        registry.addViewController("/").setViewName("forward:/index.html");
+
+        // 免登录页
+        registry.addViewController("/login").setViewName("forward:/index.html");
+
+        // 文章域（成员A）
+        registry.addViewController("/articles/**").setViewName("forward:/index.html");
+
+        // 内容域（成员B）
+        registry.addViewController("/categories").setViewName("forward:/index.html");
+        registry.addViewController("/tags").setViewName("forward:/index.html");
+
+        // 用户与权限（成员C）
+        registry.addViewController("/users").setViewName("forward:/index.html");
+        registry.addViewController("/roles").setViewName("forward:/index.html");
+
+        // 日志与统计（成员D）
+        registry.addViewController("/logs/**").setViewName("forward:/index.html");
+        registry.addViewController("/reports").setViewName("forward:/index.html");
+
+        // 个人信息（A，F08）与错误页
+        registry.addViewController("/profile").setViewName("forward:/index.html");
+        registry.addViewController("/403").setViewName("forward:/index.html");
     }
 }

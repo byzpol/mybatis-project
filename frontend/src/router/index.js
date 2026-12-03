@@ -34,6 +34,7 @@ import { useUserStore } from '@/store/user'
  */
 
 // 尚未实现的模块统一走这个占位页（F06 已把文章域 3 个菜单页换成真实页面；
+// F08 已把个人信息页换成真实页面。
 // 剩下的分类/标签/用户/角色/日志/报表归成员B/C/D，S09~S16 之后再逐个替换）
 const Placeholder = () => import('@/views/placeholder/index.vue')
 
@@ -141,8 +142,11 @@ const routes = [
       {
         path: 'profile',
         name: 'Profile',
-        component: Placeholder,
-        // hidden：Navbar 下拉菜单要能跳到这里，但它不该出现在左侧菜单里
+        // F08 已换成真实页面（原来指 Placeholder）
+        component: () => import('@/views/profile/index.vue'),
+        // hidden：Navbar 下拉菜单要能跳到这里，但它不该出现在左侧菜单里。
+        // 不配 permission：每个角色都必须能看自己的信息、改自己的密码，
+        // 一旦挂上某个权限码，没那个权限的角色连自己信息都看不到。
         meta: { title: '个人信息', hidden: true }
       }
     ]
