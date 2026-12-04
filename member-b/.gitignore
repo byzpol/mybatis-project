@@ -1,0 +1,17 @@
+# member-b 独立工程忽略规则
+# 构建产物
+target/
+*.war
+*.jar
+
+# IDE
+.idea/
+*.iml
+
+# 凭据红线：真实配置不入库，仅保留 .example 模板
+src/main/resources/jdbc.properties
+
+# 日志与临时文件
+*.log
+*.tmp
+*.bak
