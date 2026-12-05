@@ -99,43 +99,94 @@ const routes = [
         component: () => import('@/views/article/ArticleDetail.vue'),
         meta: { title: '文章详情', hidden: true, permission: 'article:view' }
       },
-      // ---------------- 内容分类与标签（成员B） ----------------
+      // ---------------- 内容分类与标签（成员B 后端 + 成员C 补的前端页面） ----------------
+      /*
+       * ⚠️ 权限码从 category:manage 改成 category:view：
+       *    B 的两套接口里"看"全是 category:view，只有建改删是 category:manage，
+       *    分类审批单独是 category:audit。挂 manage 会让 AUTHOR / CHIEF
+       *    （种子数据里只有 category:view）连菜单都看不到，进页面直接 403。
+       *    页面内部再按 manage / audit 逐个按钮控制。
+       */
       {
         path: 'categories',
         name: 'CategoryManage',
-        component: Placeholder,
-        meta: { title: '分类管理', group: '内容管理', icon: 'Files', permission: 'category:manage' }
+        component: () => import('@/views/category/CategoryList.vue'),
+        meta: { title: '分类管理', group: '内容管理', icon: 'Files', permission: 'category:view' }
       },
       {
         path: 'tags',
         name: 'TagManage',
-        component: Placeholder,
-        meta: { title: '标签管理', group: '内容管理', icon: 'PriceTag', permission: 'category:manage' }
+        component: () => import('@/views/tag/TagList.vue'),
+        meta: { title: '标签管理', group: '内容管理', icon: 'PriceTag', permission: 'category:view' }
       },
       // ---------------- 用户角色权限（成员C） ----------------
       {
         path: 'users',
         name: 'UserManage',
-        component: Placeholder,
-        meta: { title: '用户管理', group: '用户与权限', icon: 'User', permission: 'user:manage' }
+        component: () => import('@/views/system/UserList.vue'),
+        meta: { title: '用户管理', group: '用户与权限', icon: 'User', permission: 'system:user:list' }
       },
       {
         path: 'roles',
         name: 'RoleManage',
-        component: Placeholder,
-        meta: { title: '角色权限', group: '用户与权限', icon: 'Key', permission: 'role:manage' }
+        component: () => import('@/views/system/RoleList.vue'),
+        meta: { title: '角色权限', group: '用户与权限', icon: 'Key', permission: 'system:role:list' }
+      },
+      // ---- 成员C 新增 ----
+      {
+        path: 'permissions',
+        name: 'PermissionManage',
+        component: () => import('@/views/system/PermissionList.vue'),
+        meta: { title: '权限点', group: '用户与权限', icon: 'Tickets', permission: 'system:perm:list' }
+      },
+      {
+        path: 'depts',
+        name: 'DeptManage',
+        component: () => import('@/views/system/DeptList.vue'),
+        meta: { title: '部门管理', group: '用户与权限', icon: 'Files', permission: 'system:dept:list' }
+      },
+      {
+        path: 'approvals',
+        name: 'ApplyCenter',
+        component: () => import('@/views/approval/ApplyCenter.vue'),
+        meta: { title: '审批中心', group: '审批与运维', icon: 'Stamp', permission: 'system:apply:submit' }
+      },
+      {
+        path: 'export-tasks',
+        name: 'ExportTaskList',
+        component: () => import('@/views/export/ExportTaskList.vue'),
+        meta: { title: '导出任务', group: '审批与运维', icon: 'Download', permission: 'system:export:manage' }
+      },
+      // ---- 成员D 新增 ----
+      {
+        path: 'search',
+        name: 'ArticleSearch',
+        component: () => import('@/views/search/ArticleSearch.vue'),
+        meta: { title: '文章检索', group: '内容管理', icon: 'Search', permission: 'article:view' }
+      },
+      {
+        path: 'logs/login',
+        name: 'LoginLog',
+        component: () => import('@/views/log/LoginLog.vue'),
+        meta: { title: '登录日志', group: '日志与统计', icon: 'User', permission: 'log:view' }
+      },
+      {
+        path: 'audit/alerts',
+        name: 'AuditAlert',
+        component: () => import('@/views/audit/AuditAlert.vue'),
+        meta: { title: '审计告警', group: '日志与统计', icon: 'Warning', permission: 'audit:handle' }
       },
       // ---------------- 日志与统计（成员D） ----------------
       {
         path: 'logs/oper',
         name: 'OperLog',
-        component: Placeholder,
+        component: () => import('@/views/log/OperLog.vue'),
         meta: { title: '操作日志', group: '日志与统计', icon: 'Tickets', permission: 'log:view' }
       },
       {
         path: 'reports',
         name: 'ReportView',
-        component: Placeholder,
+        component: () => import('@/views/report/ReportView.vue'),
         meta: { title: '数据统计', group: '日志与统计', icon: 'DataLine', permission: 'report:view' }
       },
       // ---------------- 不进菜单的页面 ----------------

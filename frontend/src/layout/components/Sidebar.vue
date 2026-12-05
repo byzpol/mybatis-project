@@ -66,7 +66,11 @@ import {
   User,
   Key,
   Tickets,
-  DataLine
+  DataLine,
+  Search,
+  Warning,
+  PieChart,
+  Download
 } from '@element-plus/icons-vue'
 
 defineProps({
@@ -81,7 +85,7 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const ICONS = { Document, EditPen, Stamp, Files, PriceTag, User, Key, Tickets, DataLine }
+const ICONS = { Document, EditPen, Stamp, Files, PriceTag, User, Key, Tickets, DataLine, Search, Warning, PieChart, Download }
 
 /** 默认图标：路由 meta.icon 写了但映射表里没有时兜底，避免菜单项缺图标导致文字错位 */
 const FALLBACK_ICON = Document

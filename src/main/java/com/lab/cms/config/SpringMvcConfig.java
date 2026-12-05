@@ -133,6 +133,13 @@ public class SpringMvcConfig implements WebMvcConfigurer {
 
         registry.addResourceHandler("/favicon.ico")
                 .addResourceLocations("/");
+
+        // 成员B 的原生控制台（并入时由 maven-war-plugin 的 webResources 打进 <ctx>/console-b/）。
+        // ⚠️ 同一份 webapp 里还有一条 /assets/**，这里必须单独再列一条：
+        //    console-b 下的文件是 static/**，不是 assets/**，不注册就同样 404。
+        registry.addResourceHandler("/console-b/**")
+                .addResourceLocations("/console-b/")
+                .setCachePeriod(3600);
     }
 
     /**
@@ -172,10 +179,17 @@ public class SpringMvcConfig implements WebMvcConfigurer {
         // 用户与权限（成员C）
         registry.addViewController("/users").setViewName("forward:/index.html");
         registry.addViewController("/roles").setViewName("forward:/index.html");
+        // 成员C 合并进来后新增的三个页面：缺了这几行，F5 刷新是 404（前端能点进去，刷新就废）
+        registry.addViewController("/permissions").setViewName("forward:/index.html");
+        registry.addViewController("/depts").setViewName("forward:/index.html");
+        registry.addViewController("/approvals").setViewName("forward:/index.html");
+        registry.addViewController("/export-tasks").setViewName("forward:/index.html");
 
         // 日志与统计（成员D）
         registry.addViewController("/logs/**").setViewName("forward:/index.html");
         registry.addViewController("/reports").setViewName("forward:/index.html");
+        registry.addViewController("/audit/**").setViewName("forward:/index.html");
+        registry.addViewController("/search").setViewName("forward:/index.html");
 
         // 个人信息（A，F08）与错误页
         registry.addViewController("/profile").setViewName("forward:/index.html");

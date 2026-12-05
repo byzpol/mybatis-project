@@ -199,6 +199,11 @@ const props = defineProps({
     type: Object,
     default: () => ({})
   },
+  /** 传给 request 的第二个参数（如 { showLoading: false }），用于轮询等静默刷新 */
+  requestConfig: {
+    type: Object,
+    default: null
+  },
   /** 是否显示序号列 */
   showIndex: {
     type: Boolean,
@@ -216,7 +221,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['selection-change'])
+const emit = defineEmits(['selection-change', 'reset'])
 
 const tableRef = ref(null)
 const rows = ref([])
@@ -300,7 +305,7 @@ async function fetchData() {
   if (requestMissing.value) return
   loading.value = true
   try {
-    const res = await props.request(buildParams())
+    const res = await props.request(buildParams(), props.requestConfig)
     rows.value = res?.records ?? []
     total.value = Number(res?.total ?? 0)
     // 以服务端返回的 current/size 为准：万一分页被后端归一化（size 超 100 被截到 100），
@@ -337,6 +342,7 @@ function onReset() {
   sortOrder.value = ''
   current.value = 1
   size.value = 10
+  emit('reset')
   fetchData()
 }
 

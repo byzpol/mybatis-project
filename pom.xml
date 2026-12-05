@@ -376,6 +376,23 @@
                 <version>3.4.0</version>
                 <configuration>
                     <failOnMissingWebXml>false</failOnMissingWebXml>
+                    <!--
+                        把成员B 的原生控制台一并打进 war，落点 <ctx>/console-b/。
+                        为什么不用"复制进 src/main/webapp"：那个目录是 vite 的 outDir，
+                        `npm run build` 会 emptyOutDir 清空它（META-INF/context.xml 已经踩过同一个坑）。
+                        用 webResources 声明进来，构建顺序与前端产物无关，也不会污染工作区。
+
+                        入口：http://host/cms-mis/console-b/index.html
+                        ⚠️ 它 static/js/api.js 里的请求路径已适配到 /api/v1/**（原来是
+                           member-b 独立工程的 api/category/*），鉴权走同一个 Session ——
+                           先在主 SPA 登录，同一浏览器再打开本控制台即可。
+                    -->
+                    <webResources>
+                        <resource>
+                            <directory>member-b/src/main/webapp</directory>
+                            <targetPath>console-b</targetPath>
+                        </resource>
+                    </webResources>
                 </configuration>
             </plugin>
 
