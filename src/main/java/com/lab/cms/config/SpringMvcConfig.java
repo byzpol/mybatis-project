@@ -3,6 +3,7 @@ package com.lab.cms.config;
 import com.lab.cms.aspect.WebLogAspect;
 import com.lab.cms.aspect.PermissionAspect;
 import com.lab.cms.aspect.RepeatSubmitAspect;
+import com.lab.cms.controller.page.PageExceptionAdvice;
 import com.lab.cms.interceptor.LoginInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.ComponentScan;
@@ -18,7 +19,7 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
-import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
+import org.springframework.web.servlet.config.annotation.ViewResolverRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.List;
@@ -50,7 +51,7 @@ import java.util.List;
 )
 @EnableWebMvc
 @EnableAspectJAutoProxy
-@Import({WebLogAspect.class, PermissionAspect.class, RepeatSubmitAspect.class})
+@Import({WebLogAspect.class, PermissionAspect.class, RepeatSubmitAspect.class, PageExceptionAdvice.class})
 public class SpringMvcConfig implements WebMvcConfigurer {
 
     @Autowired
@@ -74,6 +75,18 @@ public class SpringMvcConfig implements WebMvcConfigurer {
     public void addFormatters(FormatterRegistry registry) {
         // query string 上的 "2026-11-01 10:00:00" → LocalDateTime
         registry.addConverter(new StringToLocalDateTimeConverter());
+    }
+
+    /**
+     * V2-JSP 新增：JSP 视图解析。
+     *
+     * <p>这是 V2-JSP 相对 V2 的<b>唯一视图层改动</b>，不涉及任何业务
+     * Controller / Service / Mapper。REST Controller 上的
+     * {@code @ResponseBody} 优先级高于视图解析，仍返回 JSON。</p>
+     */
+    @Override
+    public void configureViewResolvers(ViewResolverRegistry registry) {
+        registry.jsp("/WEB-INF/jsp/", ".jsp");
     }
 
     @Override
@@ -134,65 +147,17 @@ public class SpringMvcConfig implements WebMvcConfigurer {
         registry.addResourceHandler("/favicon.ico")
                 .addResourceLocations("/");
 
-        // 成员B 的原生控制台（并入时由 maven-war-plugin 的 webResources 打进 <ctx>/console-b/）。
-        // ⚠️ 同一份 webapp 里还有一条 /assets/**，这里必须单独再列一条：
-        //    console-b 下的文件是 static/**，不是 assets/**，不注册就同样 404。
-        registry.addResourceHandler("/console-b/**")
-                .addResourceLocations("/console-b/")
-                .setCachePeriod(3600);
+        // V2-JSP 新增：JSP 页面的样式与脚本。cachePeriod=0 避免改版后浏览器
+        // 继续用旧 app.css（这与 A 版踩过的缓存问题同源）。
+        registry.addResourceHandler("/static/**")
+                .addResourceLocations("/static/")
+                .setCachePeriod(0);
     }
 
-    /**
-     * 前端 history 路由的 fallback。
-     *
-     * <h3>为什么需要</h3>
-     * <p>路由用的是 {@code createWebHistory}（不是 hash 模式），URL 是干净的
-     * {@code /cms-mis/articles/list}。但用户按 F5 刷新时，浏览器真的会去请求
-     * {@code /cms-mis/articles/list} —— 这个路径在后端没有 Controller，
-     * 不配 fallback 就是 404。
-     *
-     * <h3>为什么逐个列、不用 {@code /**} 一把兜</h3>
-     * <p>同 {@code addResourceHandlers}：{@code /**} 会把不存在的 {@code /api/**}
-     * 也转发到 index.html，前端拿到一段 HTML 却以为是 JSON，报错信息会变得莫名其妙。
-     * 这里只列 {@code router/index.js} 里真实存在的页面路由，新增页面时同步加一行。
-     *
-     * <h3>与 {@code throwExceptionIfNoHandlerFound(true)} 的关系</h3>
-     * <p>注册在 ViewController 上的路径会先被匹配到，不会再抛
-     * {@code NoHandlerFoundException}；没注册的未知路径仍然走
-     * GlobalExceptionHandler 的统一 JSON 404 —— 两种行为并存，互不干扰。
+    /*
+     * V2-JSP：原来的 Vue history fallback 已全部移除。
+     * 页面路由由 com.lab.cms.controller.page 下的 JSP 页面 Controller 接管，
+     * 不再 forward:/index.html；否则 /login 会与 AuthPageController 的
+     * @GetMapping("/login") 产生重复映射。
      */
-    @Override
-    public void addViewControllers(ViewControllerRegistry registry) {
-        // 根路径：浏览器输 http://host:8080/cms-mis/ 时落到这里
-        registry.addViewController("/").setViewName("forward:/index.html");
-
-        // 免登录页
-        registry.addViewController("/login").setViewName("forward:/index.html");
-
-        // 文章域（成员A）
-        registry.addViewController("/articles/**").setViewName("forward:/index.html");
-
-        // 内容域（成员B）
-        registry.addViewController("/categories").setViewName("forward:/index.html");
-        registry.addViewController("/tags").setViewName("forward:/index.html");
-
-        // 用户与权限（成员C）
-        registry.addViewController("/users").setViewName("forward:/index.html");
-        registry.addViewController("/roles").setViewName("forward:/index.html");
-        // 成员C 合并进来后新增的三个页面：缺了这几行，F5 刷新是 404（前端能点进去，刷新就废）
-        registry.addViewController("/permissions").setViewName("forward:/index.html");
-        registry.addViewController("/depts").setViewName("forward:/index.html");
-        registry.addViewController("/approvals").setViewName("forward:/index.html");
-        registry.addViewController("/export-tasks").setViewName("forward:/index.html");
-
-        // 日志与统计（成员D）
-        registry.addViewController("/logs/**").setViewName("forward:/index.html");
-        registry.addViewController("/reports").setViewName("forward:/index.html");
-        registry.addViewController("/audit/**").setViewName("forward:/index.html");
-        registry.addViewController("/search").setViewName("forward:/index.html");
-
-        // 个人信息（A，F08）与错误页
-        registry.addViewController("/profile").setViewName("forward:/index.html");
-        registry.addViewController("/403").setViewName("forward:/index.html");
-    }
 }

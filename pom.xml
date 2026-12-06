@@ -173,10 +173,16 @@
 
         <!--
             JSP / JSTL。
-            本项目后端纯 REST（返回 JSON），不渲染视图，故不需要 JSP。
-            【刻意不引入 jstl 与 JSP 依赖】：减少 war 体积，也明确"前后端分离"的架构立场。
-            若后续需要少量服务端页面，再单独引入。
+            V2-JSP 只替换视图层：后端 Controller / Service / 表结构保持 V2 原样，
+            页面用 JSTL 标签与 EL 渲染，因此需要 JSTL 实现。
+            scope 必须是 compile（默认），不能 provided：Tomcat 9 只带
+            servlet-api / jsp-api，不带 JSTL 实现。
         -->
+        <dependency>
+            <groupId>javax.servlet</groupId>
+            <artifactId>jstl</artifactId>
+            <version>1.2</version>
+        </dependency>
 
         <!-- Jackson：JSON 序列化（@RequestBody / @ResponseBody 的实际执行者） -->
         <dependency>
@@ -299,7 +305,7 @@
 
     <build>
         <!-- war 包名固定为 cms-mis.war，便于 Tomcat 部署路径稳定（不随 version 变化） -->
-        <finalName>cms-mis</finalName>
+        <finalName>cms-v2-jsp</finalName>
 
         <resources>
             <!--
@@ -376,23 +382,6 @@
                 <version>3.4.0</version>
                 <configuration>
                     <failOnMissingWebXml>false</failOnMissingWebXml>
-                    <!--
-                        把成员B 的原生控制台一并打进 war，落点 <ctx>/console-b/。
-                        为什么不用"复制进 src/main/webapp"：那个目录是 vite 的 outDir，
-                        `npm run build` 会 emptyOutDir 清空它（META-INF/context.xml 已经踩过同一个坑）。
-                        用 webResources 声明进来，构建顺序与前端产物无关，也不会污染工作区。
-
-                        入口：http://host/cms-mis/console-b/index.html
-                        ⚠️ 它 static/js/api.js 里的请求路径已适配到 /api/v1/**（原来是
-                           member-b 独立工程的 api/category/*），鉴权走同一个 Session ——
-                           先在主 SPA 登录，同一浏览器再打开本控制台即可。
-                    -->
-                    <webResources>
-                        <resource>
-                            <directory>member-b/src/main/webapp</directory>
-                            <targetPath>console-b</targetPath>
-                        </resource>
-                    </webResources>
                 </configuration>
             </plugin>
 
