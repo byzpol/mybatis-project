@@ -25,13 +25,13 @@
         </p>
       </div>
       <div class="page-header__actions">
-        <el-button @click="loadStats">刷新统计</el-button>
+        <el-button v-if="canStats" @click="loadStats">刷新统计</el-button>
         <el-button type="primary" @click="openSubmit">发起申请</el-button>
       </div>
     </div>
 
     <!-- 统计看板 -->
-    <div class="stat-row">
+    <div v-if="canStats" class="stat-row">
       <div v-for="s in statCards" :key="s.key" class="stat-card">
         <div class="stat-card__label">{{ s.label }}</div>
         <div class="stat-card__value">{{ s.value }}</div>
@@ -277,6 +277,7 @@ defineOptions({ name: 'ApplyCenter' })
 
 const userStore = useUserStore()
 const canAudit = computed(() => userStore.hasPermission('system:apply:audit'))
+const canStats = computed(() => userStore.hasPermission('system:apply:stats'))
 const isAdmin = computed(() => userStore.isSuperAdmin)
 
 const activeTab = ref('mine')
@@ -365,6 +366,9 @@ const statCards = computed(() => [
 ])
 
 async function loadStats() {
+  // 统计接口有独立的 system:apply:stats 权限；作者/编辑也能发起/撤销申请，
+  // 但不能因为刷新统计被 403 打断主流程，所以无权限时直接不请求。
+  if (!canStats.value) return
   try {
     stats.value = await applyStats()
   } catch (e) {

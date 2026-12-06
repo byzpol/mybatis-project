@@ -46,8 +46,8 @@ import { get, post, put, del } from '@/api/request'
  *      传驼峰（createTime）会被判"不支持排序"直接 400。
  *      这条 F06 实测确认过（`PageQuery` 第 229 行注释："白名单里写的是数据库列名"）。
  */
-export function pageArticles(params) {
-  return get('/articles', params)
+export function pageArticles(params, config) {
+  return get('/articles', params, config)
 }
 
 /**
@@ -139,9 +139,9 @@ export function submitForAudit(id) {
  * 批量提交初审
  * POST /api/v1/articles/batch-submit   权限 article:submit（或 article:edit）  记日志
  * @param {number[]} ids 文章 id 数组
- * @returns {Promise<Array>} 逐条结果，形如 [{ id, success, message }]
- *          —— 需求 A-F04 明确"不因单条失败整批回滚"，所以前端要按条渲染成功/失败，
- *             不能当成"要么全成要么全败"。
+ * @returns {Promise<{total:number,successCount:number,failCount:number,failList:Array<{id:number,reason:string}>}>}
+ *          V2 后端返回 BatchSubmitResultVO；逐条容错，不能当成"要么全成要么全败"。
+ *          前端要读 failList / failCount，不能只看 HTTP 200。
  */
 export function batchSubmit(ids) {
   return post('/articles/batch-submit', { ids })

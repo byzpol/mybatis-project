@@ -48,6 +48,49 @@
       </div>
     </div>
 
+    <!-- KPI 概览：数字全部来自真实接口（每种状态一次 page=1&size=1 的请求取 total） -->
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-card__label">全部文章</div>
+        <div class="stat-card__value">
+          {{ stats.all }}<span class="stat-card__unit">篇</span>
+        </div>
+        <div class="stat-card__icon" style="--accent: #2563eb; --accent-soft: #eff4ff">
+          <el-icon><Document /></el-icon>
+        </div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-card__label">草稿</div>
+        <div class="stat-card__value">
+          {{ stats.draft }}<span class="stat-card__unit">篇</span>
+        </div>
+        <div class="stat-card__icon" style="--accent: #d97706; --accent-soft: #fbf1e6">
+          <el-icon><EditPen /></el-icon>
+        </div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-card__label">待审核</div>
+        <div class="stat-card__value">
+          {{ stats.pending }}<span class="stat-card__unit">篇</span>
+        </div>
+        <div class="stat-card__icon" style="--accent: #7c3aed; --accent-soft: #f3eeff">
+          <el-icon><Stamp /></el-icon>
+        </div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-card__label">已发布</div>
+        <div class="stat-card__value">
+          {{ stats.published }}<span class="stat-card__unit">篇</span>
+        </div>
+        <div class="stat-card__icon" style="--accent: #16a34a; --accent-soft: #e8f6ed">
+          <el-icon><CircleCheck /></el-icon>
+        </div>
+      </div>
+    </div>
+
     <div class="app-card">
       <PageTable
         ref="tableRef"
@@ -202,9 +245,9 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { EditPen } from '@element-plus/icons-vue'
+import { CircleCheck, Document, EditPen, Stamp } from '@element-plus/icons-vue'
 /*
  * ⚠️ ElMessage 是**函数式调用**，按需引入的插件管不到它的样式，必须手工引 css。
  *   漏了的表现是"提示条没有背景色、文字挤在一起"（F04/F05 各踩过一次）。
@@ -406,6 +449,58 @@ function request(params) {
   return pageArticles(finalParams)
 }
 
+/* ==========================================================================
+   KPI 概览卡（F09）
+   --------------------------------------------------------------------------
+   数字全部来自真实接口：对每种状态发一次 `page=1&size=1` 的请求，只取响应里的
+   `total`。没有新增后端统计接口，也没在本地累加 —— 后者在分页场景下必错。
+
+   为什么用 size=1：这条请求只用 total，带 1 条记录能让 SQL 走同样的 count 路径，
+   又不把正文/关联数据拉回来，比 size=10 便宜。
+
+   为什么 silent：统计失败不该在页面上弹 5 条红条。用户真正的动作是看列表，
+   列表自己会报错；统计只是装饰性信息，取不到就显示 0。
+   ========================================================================== */
+const stats = reactive({ all: 0, draft: 0, pending: 0, published: 0 })
+
+/** 我的投稿模式下统计只算自己，否则算全量 */
+function statsBase() {
+  return props.presetAuthor && userStore.userId != null ? { authorId: userStore.userId } : {}
+}
+
+function countOf(extra) {
+  return pageArticles({ ...statsBase(), ...extra, page: 1, size: 1 }, { silent: true })
+    .then((r) => Number(r?.total ?? 0))
+    .catch(() => 0)
+}
+
+async function loadStats() {
+  const [all, draft, s1, s2, published] = await Promise.all([
+    countOf({}),
+    countOf({ status: 0 }),
+    countOf({ status: 1 }),
+    countOf({ status: 2 }),
+    countOf({ status: 5 })
+  ])
+  stats.all = all
+  stats.draft = draft
+  // 「待审核」= 待编辑初审(1) + 待主编终审(2)：两个环节对作者是同一件事
+  stats.pending = s1 + s2
+  stats.published = published
+}
+
+/**
+ * 刷新表格 + 统计。
+ * 所有写操作（提交/审核/发布/删除…）之后都调它，
+ * 否则改完状态数字还是旧的，KPI 卡就变成"装饰"了。
+ */
+function refreshTable() {
+  tableRef.value?.refresh()
+  loadStats()
+}
+
+onMounted(loadStats)
+
 function onSelectionChange(rows) {
   selected.value = rows || []
 }
@@ -497,7 +592,7 @@ async function doSubmit(row) {
   try {
     await submitForAudit(row.id)
     ElMessage.success('已提交初审')
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -510,7 +605,7 @@ async function doPublishNow(row) {
   try {
     await publishNow(row.id)
     ElMessage.success('已发布')
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -523,7 +618,7 @@ async function doRepublish(row) {
   try {
     await publishNow(row.id)
     ElMessage.success('已重新发布')
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -536,7 +631,7 @@ async function doWithdraw(row) {
   try {
     await withdraw(row.id)
     ElMessage.success('已撤回')
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -554,7 +649,7 @@ async function doDelete(row) {
   try {
     await deleteArticle(row.id)
     ElMessage.success('已删除')
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -577,7 +672,7 @@ async function doOffline(row, reason) {
   try {
     await offline(row.id, reason)
     ElMessage.success('已下架')
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -591,7 +686,7 @@ async function doArchive(row) {
   try {
     await archive(row.id)
     ElMessage.success('已归档')
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -625,7 +720,7 @@ async function onScheduleConfirm() {
     await publishSchedule(scheduleRow.value.id, scheduleTime.value)
     ElMessage.success('已排期，到点后由后台定时任务发布')
     scheduleVisible.value = false
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -671,29 +766,59 @@ function confirmContent(act, row) {
 
 /**
  * 批量提交初审。
- * ⚠️ 契约里 batchSubmit 返回的是**逐条结果** `[{ id, success, message }]`，
- *    不是"要么全成要么全败"——需求明确要求不因单条失败整批回滚。
- *    所以这里必须按条统计，不能只看 Promise 有没有 reject。
+ * ⚠️ V2 后端返回 BatchSubmitResultVO：{ total, successCount, failCount, failList }。
+ *    它不是"要么全成要么全败"——单条失败不会回滚整批，HTTP 仍然是 200。
+ *    因此必须读 successCount / failCount / failList，不能只看请求有没有抛异常。
+ *    这里同时兼容旧版逐条结果数组 [{ id, success, message }]，避免换后端时静默误报。
  */
 async function onBatchSubmit() {
   const ids = selected.value.map((r) => r.id)
   if (!ids.length) return
   acting.value = true
   try {
-    const results = await batchSubmit(ids)
-    const list = Array.isArray(results) ? results : []
-    const okCount = list.filter((r) => r && r.success).length
-    const failCount = list.length - okCount
-    if (list.length === 0) {
-      ElMessage.success(`已提交 ${ids.length} 篇`)
-    } else if (failCount === 0) {
-      ElMessage.success(`已提交 ${okCount} 篇`)
+    const data = await batchSubmit(ids)
+    let total = ids.length
+    let okCount = 0
+    let failCount = 0
+    let failList = []
+
+    if (Array.isArray(data)) {
+      // 旧契约：逐条结果数组
+      total = data.length
+      okCount = data.filter((r) => r && r.success).length
+      failCount = total - okCount
+      failList = data.filter((r) => r && !r.success)
+    } else if (
+      data &&
+      typeof data === 'object' &&
+      ('successCount' in data || 'failCount' in data || 'total' in data)
+    ) {
+      // V2 契约：BatchSubmitResultVO
+      total = Number(data.total ?? ids.length)
+      okCount = Number(data.successCount ?? 0)
+      failCount = Number(data.failCount ?? Math.max(0, total - okCount))
+      failList = Array.isArray(data.failList) ? data.failList : []
+    } else {
+      // 兼容 200 且无响应体：按整批受理处理
+      okCount = ids.length
+      failCount = 0
+    }
+
+    if (failCount === 0) {
+      ElMessage.success(`已提交 ${okCount || total} 篇`)
     } else {
       // 部分失败要明确说出来 —— 只说"成功 N 篇"会让人以为全过了
-      ElMessage.warning(`提交完成：成功 ${okCount} 篇，失败 ${failCount} 篇（失败原因见后端返回）`)
+      const reasons = failList
+        .slice(0, 3)
+        .map((item) => item?.reason || item?.message)
+        .filter(Boolean)
+        .join('；')
+      ElMessage.warning(
+        `提交完成：成功 ${okCount} 篇，失败 ${failCount} 篇${reasons ? `（${reasons}${failList.length > 3 ? ' 等' : ''}）` : '（失败原因见后端返回）'}`
+      )
     }
     tableRef.value?.clearSelection()
-    tableRef.value?.refresh()
+    refreshTable()
   } catch (e) {
     /* 拦截器已提示 */
   } finally {
@@ -732,7 +857,7 @@ async function onBatchDelete() {
       )
     }
     tableRef.value?.clearSelection()
-    tableRef.value?.refresh()
+    refreshTable()
   } finally {
     acting.value = false
   }
@@ -770,15 +895,24 @@ const AUTHOR_OPTIONS = [
   行内 style 每个控件写一遍容易写歪（F04 的示例页就有 200/140/180 三种宽度混着）。
 */
 .filter-title {
-  width: 200px;
+  width: 220px;
 }
 
 .filter-select {
-  width: 132px;
+  width: 140px;
 }
 
+/*
+  日期区间：el-date-picker 的 daterange 内部是「两个 input + 一个分隔符」，
+  只给外层写 width 会被内部的最小宽度撑开（实测写到 240px 仍然渲染成 430px）。
+  所以外层加 !important，同时把内部的 .el-range-editor 也钉死。
+*/
 .filter-date {
-  width: 240px;
+  width: 260px !important;
+}
+
+.filter-date :deep(.el-range-editor) {
+  width: 260px;
 }
 
 /*

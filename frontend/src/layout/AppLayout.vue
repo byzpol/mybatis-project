@@ -18,7 +18,7 @@
     </el-aside>
 
     <el-container class="app-layout__body">
-      <el-header height="56px" class="app-layout__header">
+      <el-header height="60px" class="app-layout__header">
         <Navbar :collapsed="collapsed" @toggle="toggleCollapse" />
       </el-header>
 
@@ -118,13 +118,16 @@ onBeforeUnmount(() => {
 .app-layout__header {
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  padding: 0 20px;
   background-color: var(--app-bg-card);
   border-bottom: 1px solid var(--app-border);
+  /* 顶栏压在内容区之上的一层极浅投影：滚动内容时才看得出来，是"层级"而不是装饰 */
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  z-index: 10;
 }
 
 .app-layout__main {
-  padding: 20px;
+  padding: 24px;
   overflow-y: auto;
   background-color: var(--app-bg-page);
 }

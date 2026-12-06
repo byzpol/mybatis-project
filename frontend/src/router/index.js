@@ -5,10 +5,10 @@ import { useUserStore } from '@/store/user'
  * 路由表（主干 · F03 完善）
  *
  * 设计要点：
- * 1. 用 createWebHistory 而不是 createWebHashHistory —— URL 干净（/articles/list 而不是 /#/...），
- *    代价是刷新深层路径需要后端/服务器把未知路径回退到 index.html。
- *    本项目部署在 Tomcat 的 /cms-mis 下，刷新 /cms-mis/articles/list 会 404，
- *    解决办法见 docs/F01-前端工程初始化实测记录.md「部署衔接」一节。
+ * 1. 用 createWebHistory 而不是 createWebHashHistory —— URL 干净（/articles/list 而不是 /#/...）。
+ *    本项目部署在 Tomcat 的 /cms-mis 下，后端已把已知业务路径回退到 index.html，
+ *    所以直接刷新 /cms-mis/articles/list 这类深层路由可以正常打开；
+ *    完全未知的路径仍由后端返回 JSON 404，不会进入前端路由。
  * 2. base 取 import.meta.env.BASE_URL —— 它由 vite.config.js 的 base 决定：
  *    开发时是 '/'，构建时是 '/cms-mis/'，两边自动一致，不用手改。
  * 3. 所有业务页面走懒加载（() => import(...)），首屏只加载布局与当前页。
@@ -33,10 +33,13 @@ import { useUserStore } from '@/store/user'
  *    最终以哪套为准属于需要定的事，**在定下来之前，前端一律跟随库表**。
  */
 
-// 尚未实现的模块统一走这个占位页（F06 已把文章域 3 个菜单页换成真实页面；
-// F08 已把个人信息页换成真实页面。
-// 剩下的分类/标签/用户/角色/日志/报表归成员B/C/D，S09~S16 之后再逐个替换）
-const Placeholder = () => import('@/views/placeholder/index.vue')
+/*
+ * 统一前端说明
+ * ---
+ * main 采用 Vue 单页应用：文章域（A）、分类/标签（B）、
+ * 用户/角色/权限/部门/审批（C）、日志/审计/报表/检索（D）都走真实页面。
+ * JSP 版本保留在 feature/v2-jsp 分支，不再进入 main。
+ */
 
 const routes = [
   {

@@ -212,7 +212,7 @@ onMounted(() => {
   background:
     radial-gradient(circle at 15% 20%, rgba(255, 255, 255, 0.16) 0%, transparent 45%),
     radial-gradient(circle at 85% 80%, rgba(255, 255, 255, 0.12) 0%, transparent 40%),
-    linear-gradient(135deg, #2f6fed 0%, #1b4fbf 55%, #16307a 100%);
+    linear-gradient(135deg, #2563eb 0%, #1a4bc4 55%, #132a6b 100%);
 }
 
 .login__brand-inner {
@@ -239,6 +239,7 @@ onMounted(() => {
   font-size: 34px;
   font-weight: 700;
   line-height: 1.25;
+  color: #fff; /* ⚠️ 必须显式写：theme.css 里有 `h1 { color: var(--app-text-1) }`，会盖掉继承来的白色 */
   letter-spacing: 1px;
 }
 
